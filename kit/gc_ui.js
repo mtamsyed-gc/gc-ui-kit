@@ -1,11 +1,11 @@
-/* GC UI kit 1.3.0 — shared behaviour for GC tool pages (UI_STANDARD §3–§10). No framework.
+/* GC UI kit 1.3.1 — shared behaviour for GC tool pages (UI_STANDARD §3–§10). No framework.
    A tool page describes its sections; the kit builds the shell (header, index, status bar), polls /api/state, and
    provides the standard components: cards, pills, tables, log viewer, command cards, action buttons, the workbook
    editor (D-UI6), LenAI prompt cards (D-UI4), file lists, banners, dialogs, toasts, search (Ctrl+K), the help panel,
    glossary and A–Z index, the theme toggle (D-UI3) and the offline fallback. */
 window.GC = (function () {
   "use strict";
-  const KIT = "1.3.0";
+  const KIT = "1.3.1";
   const $ = (sel, root) => (root || document).querySelector(sel);
   const $$ = (sel, root) => Array.from((root || document).querySelectorAll(sel));
   const el = (tag, attrs, ...children) => {
@@ -431,6 +431,12 @@ window.GC = (function () {
       pager.replaceChildren(el("span", {}, d.n_rows ? "rows " + from + "–" + to + " of " + d.n_rows : "no rows"), d.offset > 0 ? el("button", { class: "btn sm", type: "button", onclick: () => loadSheet(cur, Math.max(0, d.offset - (opts.limit || 200))) }, "← Previous") : null, d.truncated ? el("button", { class: "btn sm", type: "button", onclick: () => loadSheet(cur, d.offset + d.rows.length) }, "Next →") : null, el("span", { class: "spacer" }), el("span", {}, "saved " + fmtWhen(d.mtime)));
       refreshDirty();
     }
+    // 1.3.1: a save that stands but lost something says so. `notes` in the save reply (a list of sentences a tool's save
+    // wrapper adds, e.g. drop-down lists that could not be written back) stay in the message area until the next load.
+    function savedNotes(r) {
+      const notes = r && Array.isArray(r.notes) ? r.notes.filter((t) => typeof t === "string" && t) : [];
+      if (notes.length) msg.replaceChildren(banner("flag", "Saved. " + notes.join(" ")));
+    }
     async function save() {
       if (!dirty()) return;
       const body = { id: wid, sheet: cur, mtime: sheetData.mtime_ts, edits: Array.from(edits, ([k, value]) => { const [row, col] = k.split(":").map(Number); return { row, col, value }; }), appends: appends.filter((r) => r.some((v) => v !== "")) };
@@ -442,9 +448,10 @@ window.GC = (function () {
         if (seen) seen.mtime = r.mtime || seen.mtime;
         if (opts.onSaved) opts.onSaved(r);
         await loadSheet(cur, sheetData.offset);
+        savedNotes(r);
       } catch (e) {
         if (e.status === 409 && /changed on disk/.test(e.message)) {
-          if (await confirm({ title: "Workbook changed on disk", body: e.message + " Overwrite those cells with the page's values?", ok: "Overwrite", danger: true })) { body.force = true; try { const r = await api("/api/sheet/save", body); toast("Saved " + r.changed + " change(s)"); edits.clear(); appends = []; await loadSheet(cur, sheetData.offset); } catch (e2) { msg.replaceChildren(banner("stop", e2.message)); } }
+          if (await confirm({ title: "Workbook changed on disk", body: e.message + " Overwrite those cells with the page's values?", ok: "Overwrite", danger: true })) { body.force = true; try { const r = await api("/api/sheet/save", body); toast("Saved " + r.changed + " change(s)"); edits.clear(); appends = []; await loadSheet(cur, sheetData.offset); savedNotes(r); } catch (e2) { msg.replaceChildren(banner("stop", e2.message)); } }
         } else msg.replaceChildren(banner("stop", e.message));
       } finally { saveBtn.replaceChildren("Save"); refreshDirty(); }
     }

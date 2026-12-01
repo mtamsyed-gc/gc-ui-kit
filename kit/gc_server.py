@@ -1,4 +1,4 @@
-"""GC UI kit server 1.3.0 — the local browser server every GC tool page runs on (UI_STANDARD §2).
+"""GC UI kit server 1.3.1 — the local browser server every GC tool page runs on (UI_STANDARD §2).
 
 Standard library only (openpyxl is imported only when a workbook is read or saved). Python 3.12+. Windows first; runs
 on Linux / macOS for tests.
@@ -54,7 +54,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
-KIT_VERSION = "1.3.0"
+KIT_VERSION = "1.3.1"
 MAX_ROWS = 500
 LOG_TAIL = 300
 BACKUPS_KEPT = 10
@@ -115,6 +115,34 @@ def file_in_use(p: Path) -> bool:
         return True
     except OSError:
         return False
+
+
+HELD_WINERRORS = (5, 32)      # Windows: access denied / the file is used by another process
+HELD_TRIES = 5
+
+
+def replace_held(tmp: Path, p: Path, tries: int = HELD_TRIES, pause: float = 0.2) -> int:
+    """1.3.1: swap the new file in (one rename), trying again when Windows refuses the rename because another reader
+    holds the target at that instant (a second view following the file, a preview pane, a virus scan): WinError 5 / 32.
+    A growing pause between tries; after the last one the temporary file is removed, nothing is written and the save is
+    refused (RuntimeError = 409) with words the page can show. Returns the number of tries that were refused."""
+    for n in range(max(1, tries)):
+        try:
+            os.replace(tmp, p)
+            return n
+        except OSError as e:
+            held = isinstance(e, PermissionError) or getattr(e, "winerror", None) in HELD_WINERRORS
+            if not held:
+                raise
+            if n >= max(1, tries) - 1:
+                try:
+                    Path(tmp).unlink()
+                except OSError:
+                    pass
+                raise RuntimeError(f"{Path(p).name} is held by another program (Excel, a preview or a scan): "
+                                   f"nothing was saved after {max(1, tries)} tries. Save again") from e
+            time.sleep(pause * (n + 1))
+    return 0
 
 
 def cell_value(v):
@@ -528,7 +556,7 @@ class Tool:
         tmp = p.with_name(p.stem + ".ui_tmp" + p.suffix)
         wb.save(tmp)
         wb.close()
-        os.replace(tmp, p)
+        replace_held(tmp, p)                   # 1.3.1: a rename Windows refuses is tried again, then refused in words
         with self._meta_lock:                      # the header and validations did not change: keep the meta
             self._meta[(str(p), mtime(p))] = metas
         return {"ok": True, "changed": changed, "backup": self.rel(bak), "mtime": fmt_t(mtime(p)), "mtime_ts": mtime(p)}
@@ -641,7 +669,7 @@ def plugin_write(tool, name: str, body: dict) -> dict:
         if not tmp.exists():
             raise OSError(f"the route {name} wrote nothing")
         bak = backup_file(p) if p.exists() else None
-        os.replace(tmp, p)
+        replace_held(tmp, p)                   # 1.3.1
     finally:
         if tmp.exists():
             try:

@@ -3,6 +3,21 @@
 Older entries (1.0.x - 1.2.2) are the "Manifest schema notes" in README.md. Each tool re-vendors on its own release
 cycle (`py tools/vendor.py <tool>/ui/kit`, then set the manifest's `kit_build` to the new number).
 
+## 1.3.1 (2026-12-01, Merit TPA_RULES 168.5; owner 1 Dec 2026)
+
+Patch: no manifest key and no route changes; a tool that re-vendors needs no change of its own.
+
+- **A save Windows refuses for a moment is tried again.** The sheet save and every plugin write route swap the new
+  file in through `replace_held`: when the rename is refused because another reader holds the workbook at that instant
+  (WinError 5 / 32: a second view following the file, a preview pane, a scan), it is tried 5 times with a growing pause.
+  If every try is refused, nothing is written, the temporary file is removed and the page gets a 409 that says so
+  ("... is held by another program ...: nothing was saved after 5 tries. Save again"). Before, the first refusal was an
+  error 500 with a Python message. (Merit's guided view has retried from the page since v11.1.0; the kit's own
+  Workbook view had not.)
+- **The Workbook view shows a save's notes.** A save reply may carry `notes` (a list of sentences; a tool's save wrapper
+  adds them, e.g. "2 drop-down list(s) could not be written back"). The editor shows them in its message area after
+  the save ("Saved. ..."), until the next load. A reply without `notes` behaves as before.
+
 ## 1.3.0 (2026-11-15, Merit v10.5.0 / report builder milestone 2)
 
 Minor bump: a new server route and a new plugin hook (no change to an existing manifest key; a tool that does not use
