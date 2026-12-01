@@ -485,6 +485,79 @@ def test_write_route():
         shutil.rmtree(tmp, ignore_errors=True)
 
 
+# ---------------------------------------------------------------- 1.3.1 a rename Windows refuses; notes of a save
+def test_held():
+    real = os.replace
+    calls = {"n": 0, "fail": 0}
+
+    def flaky(a, b):
+        calls["n"] += 1
+        if calls["n"] <= calls["fail"]:
+            e = PermissionError(13, "Access is denied")
+            e.winerror = 5
+            raise e
+        return real(a, b)
+
+    tmp = Path(tempfile.mkdtemp(prefix="gcheld_"))
+    try:
+        t, n = tmp / "a.txt", tmp / "a.ui_tmp.txt"
+        GS.os.replace = flaky
+        t.write_text("old"); n.write_text("new"); calls.update(n=0, fail=2)
+        r = GS.replace_held(n, t, pause=0)
+        check(r == 2 and t.read_text() == "new" and not n.exists(), "a rename refused twice (WinError 5) is tried again and lands on the third try")
+        t.write_text("old"); n.write_text("new"); calls.update(n=0, fail=99)
+        try:
+            GS.replace_held(n, t, pause=0)
+            said = ""
+        except RuntimeError as e:
+            said = str(e)
+        check("nothing was saved" in said and calls["n"] == GS.HELD_TRIES and t.read_text() == "old" and not n.exists(),
+              f"every try refused: {GS.HELD_TRIES} tries, a refusal in words, the file untouched, no temporary file left")
+
+        def other(a, b):
+            raise FileNotFoundError(2, "gone")
+        GS.os.replace = other
+        n.write_text("new")
+        try:
+            GS.replace_held(n, t, pause=0)
+            kind = None
+        except OSError as e:
+            kind = type(e).__name__
+        check(kind == "FileNotFoundError", "an error that is not 'held' is not retried and not reworded")
+    finally:
+        GS.os.replace = real
+        shutil.rmtree(tmp, ignore_errors=True)
+    # through the server: the sheet save and a plugin write route, every try refused = 409, nothing written
+    os.environ["GC_UI_TEST"] = "1"
+    tmp = Path(tempfile.mkdtemp(prefix="gcheld2_"))
+    client, manifest = make_fake(tmp)
+    s = Srv(manifest, client)
+    pause = GS.replace_held.__defaults__
+    try:
+        _, j0 = s.get("/api/sheet?id=book&sheet=Settings")
+        book = GS.Tool(manifest, client).workbook("book")[1] if hasattr(GS, "Tool") else None
+        before = book.read_bytes() if book else None
+        GS.replace_held.__defaults__ = (GS.HELD_TRIES, 0)
+        calls.update(n=0, fail=99); GS.os.replace = flaky
+        st, j = s.post("/api/sheet/save", {"id": "book", "sheet": "Settings", "mtime": j0["mtime_ts"], "edits": [{"row": 2, "col": 2, "value": "held"}]})
+        check(st == 409 and "held by another program" in j.get("error", "") and (book is None or book.read_bytes() == before)
+              and (book is None or not list(book.parent.glob("*.ui_tmp*"))), f"sheet save, the rename refused every time = 409 in words, the workbook untouched ({st})")
+        calls.update(n=0, fail=1)
+        st, j = s.post("/api/sheet/save", {"id": "book", "sheet": "Settings", "mtime": j0["mtime_ts"], "edits": [{"row": 2, "col": 2, "value": "held"}]})
+        check(st == 200 and j["changed"] == 1, "sheet save, the rename refused once = saved on the second try")
+        calls.update(n=0, fail=99)
+        st, j = s.post("/api/plugin/notes", {"text": "held", "force": True})
+        check(st == 409 and "held by another program" in j.get("error", "") and not list((client / "02_Inputs").glob("*.ui_tmp*")),
+              f"plugin write route, the rename refused every time = 409, no temporary file ({st})")
+    finally:
+        GS.os.replace = real
+        GS.replace_held.__defaults__ = pause
+        s.stop()
+        shutil.rmtree(tmp, ignore_errors=True)
+    js = (ROOT / "kit" / "gc_ui.js").read_text(encoding="utf-8")
+    check(js.count("savedNotes(r)") == 3 and 'Array.isArray(r.notes)' in js, "the Workbook view shows a save reply's notes after both save paths")
+
+
 # ---------------------------------------------------------------- 1.3.0 the browser components (Playwright; skips without)
 def test_browser():
     r = subprocess.run([sys.executable, str(ROOT / "tests" / "test_kit_browser.py")], capture_output=True, text=True)
@@ -513,7 +586,7 @@ def test_port():
 
 
 if __name__ == "__main__":
-    for t in (test_tokens, test_js, test_glossary, test_server, test_write_route, test_row_options, test_port, test_vendor, test_browser):
+    for t in (test_tokens, test_js, test_glossary, test_server, test_write_route, test_held, test_row_options, test_port, test_vendor, test_browser):
         print(f"--- {t.__name__}")
         t()
     print(f"\n{len(FAILS)} failure(s)")
