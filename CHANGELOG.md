@@ -3,6 +3,31 @@
 Older entries (1.0.x - 1.2.2) are the "Manifest schema notes" in README.md. Each tool re-vendors on its own release
 cycle (`py tools/vendor.py <tool>/ui/kit`, then set the manifest's `kit_build` to the new number).
 
+## 1.3.2 (2026-12-02, Merit v12 security review; UI_STANDARD UI-0.4)
+
+Patch: no manifest key and no route changes; a tool that re-vendors needs no change of its own, as long as its page
+talks to its server through `GC.api` (JSON) from the page the server serves.
+
+Found by an independent security review of the Merit page (2 Dec 2026; confirmed on a synthetic copy): any website open
+in the same browser could drive the server - a `text/plain` POST needs no preflight and was read as JSON; `Origin: null`
+(a sandboxed frame on any site) was granted CORS read access; no Host check (DNS rebinding); an `option` argument's
+pattern was never checked, so a value such as `1&calc` reached `cmd /c`.
+
+- **Another site cannot use the server.** `Handler.foreign()`: Host must be 127.0.0.1 / localhost / ::1; an Origin,
+  when sent, must be this page (http, local host, this port); `null` is refused. Refused requests get 403 and a line in
+  `ui_actions.log`. Every `Access-Control-Allow-*` header is gone; OPTIONS answers 403.
+- **A POST must be `application/json`** (415 otherwise): the content type another site cannot send without a preflight.
+- **Launcher values are checked.** Every value is checked against its declared `choices` / `pattern` whatever its kind
+  (`option` and plain-string arguments were not); a line break is refused; for a command run through cmd.exe (`cmd`,
+  `.cmd`, `.bat`) a value holding `& | < > ^ % ! " ( )` is refused. Python commands (argument lists, no shell) are
+  unchanged.
+- **Static routes stay in their folders.** `/page/` and `/kit/` refuse a drive letter (`C:/...`) and a path that
+  resolves outside the folder.
+- Not changed (recorded): plugin write routes still treat a missing `mtime` as "no check"; with the guards above only
+  the page itself can reach them. The stray `--help/` folder at the repository root is left for the owner.
+- Tests: `test_guards` (17 checks: cross-site POST, text/plain, Origin null read and write, other local port, DNS
+  rebinding on /api and /doc, the page's own POST, preflight, drive letters, launcher values).
+
 ## 1.3.1 (2026-12-01, Merit TPA_RULES 168.5; owner 1 Dec 2026)
 
 Patch: no manifest key and no route changes; a tool that re-vendors needs no change of its own.

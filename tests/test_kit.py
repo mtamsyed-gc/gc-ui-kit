@@ -374,6 +374,75 @@ def test_server():
         shutil.rmtree(tmp, ignore_errors=True)
 
 
+# ---------------------------------------------------------------- 1.3.2 another site cannot use the page's server
+def raw(url, path, method="GET", body=None, headers=None):
+    req = urllib.request.Request(url + path, data=body, method=method, headers=headers or {})
+    try:
+        with urllib.request.urlopen(req) as r:
+            return r.status, dict(r.headers), r.read()
+    except urllib.error.HTTPError as e:
+        return e.code, dict(e.headers), e.read()
+
+
+def test_guards():
+    os.environ["GC_UI_TEST"] = "1"
+    tmp = Path(tempfile.mkdtemp(prefix="gckit_guard_"))
+    client, manifest = make_fake(tmp)
+    s = Srv(manifest, client)
+    port = s.httpd.server_address[1]
+    try:
+        src = client / "out" / "csv" / "t.csv"
+        before = sorted(x.name for x in src.parent.iterdir())
+        js = json.dumps({"path": "out/csv/t.csv"}).encode()
+        st, h, _ = raw(s.url, "/api/copy", "POST", js, {"Content-Type": "text/plain", "Origin": "https://evil.example"})
+        check(st == 403, f"a text/plain POST from another site is refused ({st})")
+        st, h, _ = raw(s.url, "/api/copy", "POST", js, {"Content-Type": "text/plain"})
+        check(st == 415, f"a POST that is not application/json is refused ({st})")
+        st, h, _ = raw(s.url, "/api/copy", "POST", js, {"Content-Type": "application/json", "Origin": "null"})
+        check(st == 403, f"Origin null (a sandboxed frame or a page from disk) is refused ({st})")
+        st, h, _ = raw(s.url, "/api/copy", "POST", js, {"Content-Type": "application/json", "Origin": f"http://localhost:{port + 1}"})
+        check(st == 403, f"another local page (other port) is refused ({st})")
+        check(sorted(x.name for x in src.parent.iterdir()) == before, "nothing was copied by a refused request")
+        st, h, b = raw(s.url, "/api/table?path=out/csv/t.csv", headers={"Origin": "null"})
+        check(st == 403 and not any(k.lower().startswith("access-control") for k in h), "a read from Origin null is refused, no CORS header")
+        st, h, b = raw(s.url, "/api/state", headers={"Host": f"rebind.evil.example:{port}"})
+        check(st == 403, f"a request naming another host (DNS rebinding) is refused ({st})")
+        st, h, b = raw(s.url, "/doc/out/csv/t.csv", headers={"Host": f"rebind.evil.example:{port}"})
+        check(st == 403, "a document read through another host name is refused")
+        st, h, b = raw(s.url, "/api/state", headers={"Host": f"localhost:{port}"})
+        check(st == 200, "Host localhost is accepted")
+        st, h, b = raw(s.url, "/api/copy", "POST", js, {"Content-Type": "application/json; charset=utf-8", "Origin": f"http://127.0.0.1:{port}"})
+        check(st == 200, f"the page's own POST (same origin, JSON) still works ({st})")
+        st, h, b = raw(s.url, "/api/run", "OPTIONS", None, {"Origin": "https://evil.example", "Access-Control-Request-Method": "POST"})
+        check(st == 403 and not any(k.lower().startswith("access-control") for k in h), "a preflight gets no CORS permission")
+        st, h, b = raw(s.url, "/page/C:/Windows/win.ini")
+        check(st == 400, f"/page/ with a drive letter is refused ({st})")
+        st, h, b = raw(s.url, "/kit/C:x")
+        check(st == 400, f"/kit/ with a drive letter is refused ({st})")
+        # values passed to a launcher
+        r = GS.Runner(GS.Tool(manifest, client))
+        a = {"command": ["cmd", "/c", "{client}\\run.cmd", "nopause"],
+             "args": {"sel": {"option": "select", "pattern": "[0-9,]+"}, "n": {"positional": True, "pattern": "[\\w&]+"},
+                      "free": "--free", "pick": {"choices": ["a", "b"]}}}
+        def refused(args):
+            try:
+                r.command(a, args)
+                return False
+            except ValueError:
+                return True
+        check(refused({"sel": "1&calc"}), "an option's pattern is checked (1&calc refused)")
+        check(refused({"n": "x&calc"}), "a launcher value with a cmd character is refused even when its pattern allows it")
+        check(refused({"free": "a|b"}), "a value with no rule cannot carry a cmd character")
+        check(refused({"free": "a\nb"}), "a line break is refused")
+        check(refused({"pick": "c"}), "choices still checked")
+        cmd = r.command(a, {"sel": "1,2", "n": "ab", "free": "x y", "pick": "a"})
+        check(cmd[-6:] == ["select", "1,2", "ab", "--free", "x y", "a"], f"good values pass as before ({cmd[-6:]})")
+        b2 = {"command": ["{py}", "x.py"], "args": {"free": "--free"}}
+        check(r.command(b2, {"free": "a&b"})[-1] == "a&b", "a value for a Python script (no cmd) may hold & (an argument list, no shell)")
+    finally:
+        s.stop()
+
+
 def test_vendor():
     tmp = Path(tempfile.mkdtemp(prefix="gcven_"))
     try:
@@ -586,7 +655,7 @@ def test_port():
 
 
 if __name__ == "__main__":
-    for t in (test_tokens, test_js, test_glossary, test_server, test_write_route, test_held, test_row_options, test_port, test_vendor, test_browser):
+    for t in (test_tokens, test_js, test_glossary, test_server, test_guards, test_write_route, test_held, test_row_options, test_port, test_vendor, test_browser):
         print(f"--- {t.__name__}")
         t()
     print(f"\n{len(FAILS)} failure(s)")

@@ -1,11 +1,11 @@
-/* GC UI kit 1.3.1 — shared behaviour for GC tool pages (UI_STANDARD §3–§10). No framework.
+/* GC UI kit 1.3.2 — shared behaviour for GC tool pages (UI_STANDARD §3–§10). No framework.
    A tool page describes its sections; the kit builds the shell (header, index, status bar), polls /api/state, and
    provides the standard components: cards, pills, tables, log viewer, command cards, action buttons, the workbook
    editor (D-UI6), LenAI prompt cards (D-UI4), file lists, banners, dialogs, toasts, search (Ctrl+K), the help panel,
    glossary and A–Z index, the theme toggle (D-UI3) and the offline fallback. */
 window.GC = (function () {
   "use strict";
-  const KIT = "1.3.1";
+  const KIT = "1.3.2";
   const $ = (sel, root) => (root || document).querySelector(sel);
   const $$ = (sel, root) => Array.from((root || document).querySelectorAll(sel));
   const el = (tag, attrs, ...children) => {
