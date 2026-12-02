@@ -68,7 +68,7 @@ Decision taken from XoL 0.8.0+, which works on the GC laptop.
    rebinding); a request that carries an Origin must come from the page itself (same host and port; `null` refused);
    no `Access-Control-Allow-*` header is ever sent; a POST must be `application/json`. A value the page passes to a
    launcher is checked against its declared choices / pattern whatever its kind, never holds a line break, and for a
-   `.cmd` / `.bat` / `cmd` command never holds a character cmd.exe reads as syntax (`& | < > ^ % ! " ( )`). Static
+   `.cmd` / `.bat` / `cmd` command never holds a character cmd.exe reads as syntax (`& | < > ^ % "`). Static
    routes (`/page/`, `/kit/`) stay inside their own folders.
 5. **No network**: no CDN, web fonts, analytics or external links in the page; all assets ship in the pack. The page
    works offline.

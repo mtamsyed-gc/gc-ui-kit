@@ -19,7 +19,7 @@ pattern was never checked, so a value such as `1&calc` reached `cmd /c`.
 - **A POST must be `application/json`** (415 otherwise): the content type another site cannot send without a preflight.
 - **Launcher values are checked.** Every value is checked against its declared `choices` / `pattern` whatever its kind
   (`option` and plain-string arguments were not); a line break is refused; for a command run through cmd.exe (`cmd`,
-  `.cmd`, `.bat`) a value holding `& | < > ^ % ! " ( )` is refused. Python commands (argument lists, no shell) are
+  `.cmd`, `.bat`) a value holding `& | < > ^ % "` is refused (`( )` and `!` pass: the launchers read values quoted and use no delayed expansion, and a file named `Control (1).xlsx` is common). Python commands (argument lists, no shell) are
   unchanged.
 - **Static routes stay in their folders.** `/page/` and `/kit/` refuse a drive letter (`C:/...`) and a path that
   resolves outside the folder.

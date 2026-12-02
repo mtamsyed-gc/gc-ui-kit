@@ -438,6 +438,10 @@ def test_guards():
         cmd = r.command(a, {"sel": "1,2", "n": "ab", "free": "x y", "pick": "a"})
         check(cmd[-6:] == ["select", "1,2", "ab", "--free", "x y", "a"], f"good values pass as before ({cmd[-6:]})")
         b2 = {"command": ["{py}", "x.py"], "args": {"free": "--free"}}
+        check(r.command(a, {"free": "C:\\Users\\x\\XoL_Control (1).xlsx"})[-1].endswith("(1).xlsx"),
+              "a value with ( ) passes a cmd launcher (a browser's second download, Program Files (x86))")
+        check(r.command(a, {"free": "Final!"})[-1] == "Final!", "! passes a cmd launcher (no delayed expansion)")
+        check(refused({"free": "50%"}), "% is refused for a cmd launcher")
         check(r.command(b2, {"free": "a&b"})[-1] == "a&b", "a value for a Python script (no cmd) may hold & (an argument list, no shell)")
     finally:
         s.stop()

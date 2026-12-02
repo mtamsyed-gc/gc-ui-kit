@@ -61,7 +61,8 @@ BACKUPS_KEPT = 10
 LOCAL_HOSTS = ("127.0.0.1", "localhost", "::1")
 # 1.3.2: characters cmd.exe reads as syntax. A value the page passes to a .cmd / .bat launcher (or to cmd itself) with one
 # of these is refused, so a value can never start a second command ("1&calc").
-CMD_META = set('&|<>^%!"()')
+CMD_META = set('&|<>^%"')   # cmd.exe syntax outside quotes; ( ) and ! are ordinary in a quoted set "X=%~1" and
+#                              there is no delayed expansion in the launchers (a file named 'Control (1).xlsx' is fine)
 OPENABLE = {".xlsx", ".xlsm", ".csv", ".txt", ".log", ".json", ".md", ".html", ".htm", ".pdf", ".pbip", ".pbix",
             ".parquet", ".docx"}       # never a script or an executable
 DOC_TYPES = {".md", ".html", ".htm", ".txt", ".csv", ".json", ".png", ".jpg", ".jpeg", ".svg", ".gif", ".css"}
