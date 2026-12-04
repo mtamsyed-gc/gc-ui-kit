@@ -1,7 +1,8 @@
-# GC Tools UI Standard — UI-0.3
+# GC Tools UI Standard — UI-0.4
 
 Status: agreed baseline, 2026-11-08 23:53. UI-0.2 recorded D-UI1 (kit home) and D-UI2 (launchers); UI-0.3 records
 D-UI3 to D-UI6 (dark theme, LenAI folders, Power BI tile, in-page workbook editing) and the §2.4 write rule they need.
+UI-0.4 (2026-12-02, kit 1.3.2, Merit v12 security review): the server answers only its own page (§2.4 "Own page only").
 First implementation: Merit (ete-dashboard `side_tools/merit/ui`), kit 1.0.0 in `mtamsyed-gc/gc-ui-kit`.
 Applies to: every browser front end of the owner's GC tools — XoL pricing tool (first adopter, kit 0.9.0), Merit
 (next), Treaty Structure Metrics (TSM), pricing / tender workbench.
@@ -63,6 +64,12 @@ Decision taken from XoL 0.8.0+, which works on the GC laptop.
    (keep the last 10), and refusing with a clear message when Excel has the file open (lock file `~$name.xlsx` present
    or the open fails with a sharing violation); (b) LenAI assist folders (D-UI4, §5); (c) its own `ui_run.json`,
    `ui_actions.log`. Nothing else. Client data folders (raw files, outputs) are read-only to the server.
+   **Own page only (UI-0.4)**: every request must name this computer (Host 127.0.0.1 / localhost, against DNS
+   rebinding); a request that carries an Origin must come from the page itself (same host and port; `null` refused);
+   no `Access-Control-Allow-*` header is ever sent; a POST must be `application/json`. A value the page passes to a
+   launcher is checked against its declared choices / pattern whatever its kind, never holds a line break, and for a
+   `.cmd` / `.bat` / `cmd` command never holds a character cmd.exe reads as syntax (`& | < > ^ % "`). Static
+   routes (`/page/`, `/kit/`) stay inside their own folders.
 5. **No network**: no CDN, web fonts, analytics or external links in the page; all assets ship in the pack. The page
    works offline.
 6. **Fallback (SHOULD)**: if `index.html` is opened directly (file://, no server), the page shows a banner "Server not

@@ -1,6 +1,6 @@
 # gc-ui-kit — the shared UI kit for GC tool front ends
 
-Kit 1.3.1 implements the **GC Tools UI Standard** (`UI_STANDARD.md`, UI-0.3) for every browser page of the owner's GC
+Kit 1.3.2 implements the **GC Tools UI Standard** (`UI_STANDARD.md`, UI-0.4) for every browser page of the owner's GC
 tools: Merit (first adopter of this kit), the XoL pricing tool (0.9.1, kit 1.1.1), TSM (TW-1.2, kit 1.2.0), the
 pricing workbench. Private repository; the kit ships inside each tool's release pack.
 
@@ -30,6 +30,7 @@ Ports: XoL 8765, Merit 8766, TSM 8767, workbench 8768.
 
 ## Manifest schema notes
 
+- 1.3.2 (CHANGELOG.md): no schema change; the server answers only its own page (Host, Origin, JSON POST) and checks every launcher value (UI-0.4).
 - 1.3.1 (CHANGELOG.md): no schema change; a held rename is retried then refused in words (`replace_held`); the Workbook view shows `notes` of a save reply.
 - 1.3.0 (CHANGELOG.md): plugin write route `POST /api/plugin/<name>` (`WRITE_ROUTES` + `post_<name>`), `GC.sortable`, `GC.statusDot`, `GC.thumbSlot`, `editor.watch()` and resizable / remembered column widths (Merit 0BO 1, 2).
 - 1.2.2 fix (no manifest change; `/api/sheet` adds fields): a column whose rows carry different validation lists gets `row_options` = `[[first row, last row, set]]` into the sheet's `option_sets`, and the editor offers each row its own list (Merit's Columns tab: the claims list on claims rows, the premium list on premium rows; the Values tab: each field's standards). A list Excel lets the user type past (no error alert, or a warning / information alert) is `free`: the editor shows a text box with the list as suggestions (`<datalist>`), so every value Excel accepts can be entered in the page too (a value not in the list, two fields `a; b`); a strict list (stop alert) stays a drop-down. A list that covers only some rows of a column (Merit's Run settings: CSV / Parquet on the Collated input row) is offered on those rows only; before 1.2.2 every row of the column got it, so a date or number could not be typed on the other rows. A value typed or picked that starts with '=' (an operator such as '=' or '=<' in a Scope rules list) is saved as text: openpyxl made it a formula, which Excel reads as broken and the page then refused to edit. One page per port: the server no longer sets SO_REUSEADDR (on Windows it takes the port with SO_EXCLUSIVEADDRUSE), so a second page started on a busy port moves to a free one; before 1.2.2 Windows let both bind and the browser kept reaching the first page, another client folder's (found on the laptop). `POST /api/open {path: "."}` opens the client folder itself (before: refused as outside the roots); the Open toast reads "Opened <what>". Found by Merit's browser test: 15 Values-tab standards and two two-field mappings of the demo client's answer key could not be entered in the page.

@@ -54,10 +54,15 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
-KIT_VERSION = "1.3.1"
+KIT_VERSION = "1.3.2"
 MAX_ROWS = 500
 LOG_TAIL = 300
 BACKUPS_KEPT = 10
+LOCAL_HOSTS = ("127.0.0.1", "localhost", "::1")
+# 1.3.2: characters cmd.exe reads as syntax. A value the page passes to a .cmd / .bat launcher (or to cmd itself) with one
+# of these is refused, so a value can never start a second command ("1&calc").
+CMD_META = set('&|<>^%"')   # cmd.exe syntax outside quotes; ( ) and ! are ordinary in a quoted set "X=%~1" and
+#                              there is no delayed expansion in the launchers (a file named 'Control (1).xlsx' is fine)
 OPENABLE = {".xlsx", ".xlsm", ".csv", ".txt", ".log", ".json", ".md", ".html", ".htm", ".pdf", ".pbip", ".pbix",
             ".parquet", ".docx"}       # never a script or an executable
 DOC_TYPES = {".md", ".html", ".htm", ".txt", ".csv", ".json", ".png", ".jpg", ".jpeg", ".svg", ".gif", ".css"}
@@ -760,6 +765,25 @@ class Runner:
             "command_posix" if sys.platform != "win32" and "command_posix" in a else "command"
         cmd = [str(x).format(**subst) for x in a[key]]
         spec = a.get("args", {})
+        via_cmd = any(Path(str(x)).name.lower() in ("cmd", "cmd.exe") or str(x).lower().endswith((".cmd", ".bat"))
+                      for x in cmd)
+
+        def checked(name, v, how):
+            """1.3.2: every value the page passes is checked against its declared choices / pattern, whatever its kind
+            (an option's rule was not checked before), and never carries a line break or, for a launcher run through
+            cmd.exe, a character cmd reads as syntax."""
+            s = str(v)
+            if "\n" in s or "\r" in s or "\x00" in s:
+                raise ValueError(f"{name}: a line break is not allowed")
+            if isinstance(how, dict):
+                if how.get("choices") and s not in [str(c) for c in how["choices"]]:
+                    raise ValueError(f"{name}: {v} is not one of {how['choices']}")
+                if how.get("pattern") and not re.fullmatch(how["pattern"], s):
+                    raise ValueError(f"{name}: {v!r} is not a valid value")
+            if via_cmd and CMD_META & set(s):
+                raise ValueError(f"{name}: {v!r} holds a character the launcher cannot take ({' '.join(sorted(CMD_META))})")
+            return s
+
         for name, how in spec.items():
             v = args.get(name)
             if isinstance(how, dict) and how.get("positional"):
@@ -767,10 +791,7 @@ class Runner:
                 if v in (None, "", False):
                     cmd.append(str(how.get("default", "-")))
                 else:
-                    if how.get("choices") and str(v) not in how["choices"]:
-                        raise ValueError(f"{name}: {v} is not one of {how['choices']}")
-                    if how.get("pattern") and not re.fullmatch(how["pattern"], str(v)):
-                        raise ValueError(f"{name}: {v!r} is not a valid value")
+                    checked(name, v, how)
                     if how.get("rel_path"):
                         # 1.2.0: a path inside the allowed roots, given relative to the client folder, passed absolute
                         p = t.safe_rel(str(v))
@@ -783,16 +804,15 @@ class Runner:
             if v in (None, "", False):
                 continue
             if isinstance(how, str):
-                cmd += [how, str(v)] if how.startswith("-") else [how.format(value=v)]
+                v = checked(name, v, how)
+                cmd += [how, v] if how.startswith("-") else [how.format(value=v)]
             elif isinstance(how, dict):
                 if how.get("flag") and v is True:
                     cmd.append(how["flag"])
                 elif how.get("option"):
-                    cmd += [how["option"], str(v)]
+                    cmd += [how["option"], checked(name, v, how)]
                 elif how.get("choices"):
-                    if str(v) not in how["choices"]:
-                        raise ValueError(f"{name}: {v} is not one of {how['choices']}")
-                    cmd.append(str(v))
+                    cmd.append(checked(name, v, how))
         return cmd
 
     def start(self, aid: str, args: dict | None) -> dict:
@@ -889,8 +909,6 @@ class Handler(BaseHTTPRequestHandler):
     def send_json(self, obj, code=200):
         b = json.dumps(obj, default=str).encode("utf-8")
         self.send_response(code)
-        if self.headers.get("Origin") == "null":        # a page opened from disk (file://)
-            self.send_header("Access-Control-Allow-Origin", "null")
         self.send_header("Content-Type", "application/json; charset=utf-8")
         self.send_header("Content-Length", str(len(b)))
         self.send_header("Cache-Control", "no-store")
@@ -925,11 +943,44 @@ class Handler(BaseHTTPRequestHandler):
         except OSError:
             pass
 
+    def foreign(self) -> str | None:
+        """1.3.2 (UI_STANDARD 2.4a): the request must name this computer (Host: 127.0.0.1 / localhost, so a site that
+        re-points its own name at 127.0.0.1 - DNS rebinding - is refused) and, when the browser says where it comes from
+        (Origin), come from this page itself. Another site open in the same browser, a sandboxed frame or a page opened
+        from disk (Origin null) cannot read or change anything. None = the request is the page's own."""
+        def local(netloc):
+            try:
+                h = urlparse("//" + netloc).hostname
+            except ValueError:
+                return False
+            return (h or "").lower() in LOCAL_HOSTS
+        if not local(self.headers.get("Host") or ""):
+            return "the request does not name this computer"
+        o = self.headers.get("Origin")
+        if o is not None:
+            if o == "null":
+                return "a page opened from disk or a sandboxed frame"
+            ou = urlparse(o)
+            try:
+                oport = ou.port or 80
+            except ValueError:
+                return f"another site ({o})"
+            if ou.scheme != "http" or not local(ou.netloc) or oport != self.server.server_address[1]:
+                return f"another site ({o})"
+        return None
+
+    def refuse(self, why, code=403):
+        self.audit(f"refused {self.command} {urlparse(self.path).path}: {why}")
+        return self.send_json({"error": f"refused: {why}"}, code)
+
     # ---- GET
     def do_GET(self):
         u = urlparse(self.path)
         q = {k: v[0] for k, v in parse_qs(u.query).items()}
         t = self.tool
+        bad = self.foreign()
+        if bad:
+            return self.refuse(bad)
         try:
             if u.path == "/favicon.ico":
                 self.send_response(204); self.end_headers(); return
@@ -937,14 +988,17 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send_file(t.page_dir / "index.html")
             if u.path.startswith("/kit/"):
                 name = u.path[5:]
-                if "/" in name or ".." in name:
+                if "/" in name or ".." in name or "\\" in name or ":" in name:
                     return self.send_json({"error": "bad path"}, 400)
                 return self.send_file(t.kit_dir / name)
             if u.path.startswith("/page/"):
                 rel = u.path[6:]
-                if ".." in rel or rel.startswith("/") or "\\" in rel:
+                if ".." in rel or rel.startswith("/") or "\\" in rel or ":" in rel:
                     return self.send_json({"error": "bad path"}, 400)
-                return self.send_file(t.page_dir / rel)
+                p = (t.page_dir / rel).resolve()     # 1.3.2: a drive letter ("C:/...") or a link cannot leave the page
+                if not p.is_relative_to(t.page_dir.resolve()):
+                    return self.send_json({"error": "bad path"}, 400)
+                return self.send_file(p)
             if u.path.startswith("/doc/"):
                 rel = u.path[5:]
                 from urllib.parse import unquote
@@ -1057,17 +1111,21 @@ class Handler(BaseHTTPRequestHandler):
                                "mtime": fmt_t(mtime(p))})
 
     def do_OPTIONS(self):
-        self.send_response(204)
-        if self.headers.get("Origin") == "null":
-            self.send_header("Access-Control-Allow-Origin", "null")
-            self.send_header("Access-Control-Allow-Headers", "Content-Type")
-            self.send_header("Access-Control-Allow-Methods", "GET, POST")
+        # 1.3.2: no cross-origin access at all (the page's own requests never need a preflight)
+        self.send_response(403)
+        self.send_header("Content-Length", "0")
         self.end_headers()
 
     # ---- POST
     def do_POST(self):
         u = urlparse(self.path)
         t = self.tool
+        bad = self.foreign()
+        if bad:
+            return self.refuse(bad)
+        if (self.headers.get("Content-Type") or "").split(";")[0].strip().lower() != "application/json":
+            # 1.3.2: a form or text/plain POST is what another site can send without asking; the page always sends JSON
+            return self.refuse("a POST must be application/json", 415)
         try:
             b = self.body()
             if u.path == "/api/run":
