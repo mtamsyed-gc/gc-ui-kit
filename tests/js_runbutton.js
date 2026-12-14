@@ -57,5 +57,20 @@ const fail = (m) => { console.error("FAIL " + m); process.exit(1); };
   await click(GC.runButton("values", { args: { a: "1" } }));
   await click(GC.runButton("values", {}));
   if (JSON.stringify(sent.map((s) => s.body.args)) !== JSON.stringify([{ a: "1" }, {}])) fail("object / no args: " + JSON.stringify(sent));
+  // 4. 1.3.3: a blocked button is disabled with its reason and starts nothing; unblocked, it runs
+  sent.length = 0;
+  let reason = "Freeze a baseline first";
+  const b4 = GC.runButton("compare_baseline", { blocked: () => reason });
+  if (!b4.disabled || b4.title !== reason) fail("blocked button: disabled " + b4.disabled + ", title '" + b4.title + "'");
+  await click(b4);
+  if (sent.length) fail("a blocked button started a run");
+  reason = "";
+  b4.refresh();
+  if (b4.disabled || b4.title) fail("unblocked button still disabled: '" + b4.title + "'");
+  await click(b4);
+  if (sent.length !== 1) fail("unblocked button did not run");
+  // 5. a blocked function that throws does not block
+  const b5 = GC.runButton("values", { blocked: () => { throw new Error("x"); } });
+  if (b5.disabled) fail("a throwing blocked() disabled the button");
   console.log("runButton OK");
 })().catch((e) => fail(e.stack || e));

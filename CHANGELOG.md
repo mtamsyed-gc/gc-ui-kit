@@ -3,6 +3,16 @@
 Older entries (1.0.x - 1.2.2) are the "Manifest schema notes" in README.md. Each tool re-vendors on its own release
 cycle (`py tools/vendor.py <tool>/ui/kit`, then set the manifest's `kit_build` to the new number).
 
+## 1.3.3 (2026-12-15, Merit page usability test; UI_STANDARD UI-0.5)
+
+Patch: no manifest key and no route change; a page that does not pass the new option sees no change.
+
+- **A run button waits for its prerequisites.** `GC.runButton(action, {blocked})`: `blocked` is a function the page
+  gives, read on every state poll; when it returns a reason (for example "Freeze a baseline first") the button is
+  disabled, the reason is its tooltip and `aria-description`, and a click (should one reach it) shows the reason and
+  starts nothing. A function that throws does not block. `button.refresh()` re-reads it at once.
+- Test: `tests/js_runbutton.js` parts 4 and 5.
+
 ## 1.3.2 (2026-12-02, Merit v12 security review; UI_STANDARD UI-0.4)
 
 Patch: no manifest key and no route changes; a tool that re-vendors needs no change of its own, as long as its page
