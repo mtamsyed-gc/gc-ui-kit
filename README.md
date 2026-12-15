@@ -1,6 +1,6 @@
 # gc-ui-kit — the shared UI kit for GC tool front ends
 
-Kit 1.3.2 implements the **GC Tools UI Standard** (`UI_STANDARD.md`, UI-0.4) for every browser page of the owner's GC
+Kit 1.3.3 implements the **GC Tools UI Standard** (`UI_STANDARD.md`, UI-0.5) for every browser page of the owner's GC
 tools: Merit (first adopter of this kit), the XoL pricing tool (0.9.1, kit 1.1.1), TSM (TW-1.2, kit 1.2.0), the
 pricing workbench. Private repository; the kit ships inside each tool's release pack.
 
@@ -30,6 +30,7 @@ Ports: XoL 8765, Merit 8766, TSM 8767, workbench 8768.
 
 ## Manifest schema notes
 
+- 1.3.3 (CHANGELOG.md): no schema change; `runButton(..., {blocked})` disables a launcher button with its reason (UI-0.5).
 - 1.3.2 (CHANGELOG.md): no schema change; the server answers only its own page (Host, Origin, JSON POST) and checks every launcher value (UI-0.4).
 - 1.3.1 (CHANGELOG.md): no schema change; a held rename is retried then refused in words (`replace_held`); the Workbook view shows `notes` of a save reply.
 - 1.3.0 (CHANGELOG.md): plugin write route `POST /api/plugin/<name>` (`WRITE_ROUTES` + `post_<name>`), `GC.sortable`, `GC.statusDot`, `GC.thumbSlot`, `editor.watch()` and resizable / remembered column widths (Merit 0BO 1, 2).

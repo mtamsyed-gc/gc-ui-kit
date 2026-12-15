@@ -54,7 +54,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
-KIT_VERSION = "1.3.2"
+KIT_VERSION = "1.3.3"
 MAX_ROWS = 500
 LOG_TAIL = 300
 BACKUPS_KEPT = 10

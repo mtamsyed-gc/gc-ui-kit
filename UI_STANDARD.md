@@ -1,8 +1,10 @@
-# GC Tools UI Standard — UI-0.4
+# GC Tools UI Standard — UI-0.5
 
 Status: agreed baseline, 2026-11-08 23:53. UI-0.2 recorded D-UI1 (kit home) and D-UI2 (launchers); UI-0.3 records
 D-UI3 to D-UI6 (dark theme, LenAI folders, Power BI tile, in-page workbook editing) and the §2.4 write rule they need.
 UI-0.4 (2026-12-02, kit 1.3.2, Merit v12 security review): the server answers only its own page (§2.4 "Own page only").
+UI-0.5 (2026-12-15, kit 1.3.3, Merit page usability test): a launcher button is disabled, with its reason, until the
+prerequisites the page names are met (§ launcher button).
 First implementation: Merit (ete-dashboard `side_tools/merit/ui`), kit 1.0.0 in `mtamsyed-gc/gc-ui-kit`.
 Applies to: every browser front end of the owner's GC tools — XoL pricing tool (first adopter, kit 0.9.0), Merit
 (next), Treaty Structure Metrics (TSM), pricing / tender workbench.
@@ -142,7 +144,7 @@ banner at the top listing every STOP with a link to its card (GOV.UK error summa
 
 | Component | Behaviour |
 |---|---|
-| Launcher button | Runs a manifest-declared command through the server; disabled while another run is active; shows a spinner and elapsed time. |
+| Launcher button | Runs a manifest-declared command through the server; disabled while another run is active, and (UI-0.5) while a prerequisite the page names is missing, with the reason as its tooltip and in words beside it (e.g. "Freeze a baseline first"); shows a spinner and elapsed time. |
 | Command card | Shows the exact command (mono, read-only) with **Copy**; **Run** when the server is up. Used for every `.cmd` / `py` step so no one types a command. |
 | Workbook tile | Name, path, last saved, *Open in Excel*, *Copy template* when missing, STALE marker when changed since the last run. |
 | Workbook editor (D-UI6) | In-page editing of a manifest-declared workbook: sheets as tabs; each cell typed per the input reference (§7); dirty marker; **Save** (server writes with backup, §2.4), **Discard**; a banner "Open in Excel: close it before saving" when the lock file exists; after Save the dependent stages go STALE. The page re-reads the file when its mtime changes outside the page and asks before overwriting the user's unsaved edits. |

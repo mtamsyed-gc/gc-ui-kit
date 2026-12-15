@@ -5,7 +5,7 @@
    glossary and A–Z index, the theme toggle (D-UI3) and the offline fallback. */
 window.GC = (function () {
   "use strict";
-  const KIT = "1.3.2";
+  const KIT = "1.3.3";
   const $ = (sel, root) => (root || document).querySelector(sel);
   const $$ = (sel, root) => Array.from((root || document).querySelectorAll(sel));
   const el = (tag, attrs, ...children) => {
@@ -145,15 +145,21 @@ window.GC = (function () {
     return el("div", { class: "cmd" }, code, btns);
   }
   function runButton(actionId, opts) {
-    // opts: label, args (object | fn | async fn: a dialog; null = cancelled), confirm {title, body}, primary, onStarted
+    // opts: label, args (object | fn | async fn: a dialog; null = cancelled), confirm {title, body}, primary, onStarted,
+    // blocked (1.3.3: fn -> "" or the reason the run cannot start yet, e.g. "Freeze a baseline first")
     // 1.2.1: the args function is awaited, so a dialog's answers reach the launcher and the run starts only after the
     // dialog is answered (before 1.2.1 the run started at the click with args {} and Cancel did nothing).
     opts = opts || {};
     const b = el("button", { class: "btn " + (opts.primary ? "primary" : ""), type: "button" }, opts.label || "Run");
+    // 1.3.3: a prerequisite the page names (opts.blocked) disables the button with its reason, read on every poll
+    const why = () => { if (typeof opts.blocked !== "function") return ""; try { return String(opts.blocked() || ""); } catch (e) { return ""; } };
     // 1.3.0: a button the page has re-rendered away drops its listener (a page that redraws a card on every poll)
-    const refresh = () => { if (b._shown && !b.isConnected) { runListeners.delete(refresh); return; } if (b.isConnected) b._shown = true; b.disabled = offline || running(); b.title = offline ? "Server not running" : running() ? "Another run is in progress" : ""; };
+    const refresh = () => { if (b._shown && !b.isConnected) { runListeners.delete(refresh); return; } if (b.isConnected) b._shown = true; const w = offline || running() ? "" : why(); b.disabled = offline || running() || !!w; b.title = offline ? "Server not running" : running() ? "Another run is in progress" : w; if (w) b.setAttribute("aria-description", w); else if (b.removeAttribute) b.removeAttribute("aria-description"); };
     runListeners.add(refresh); refresh();
+    b.refresh = refresh;
     b.addEventListener("click", async () => {
+      const w = why();
+      if (w) { toast(w); return; }
       let args;
       try { args = typeof opts.args === "function" ? await opts.args() : (opts.args || {}); }
       catch (e) { toast(e.message || String(e)); return; }
