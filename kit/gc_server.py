@@ -54,7 +54,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
-KIT_VERSION = "1.3.3"
+KIT_VERSION = "1.3.4"
 MAX_ROWS = 500
 LOG_TAIL = 300
 BACKUPS_KEPT = 10
@@ -527,7 +527,7 @@ class Tool:
         meta = metas.get(sheet) or self.sheet_meta(wb, ws, w)
         locked = {c["col"] for c in meta["columns"] if c["locked"]}
         hr, ncol = meta["header_row"], meta["ncol"]
-        changed = 0
+        changed, touched = 0, {}                   # touched: {row: {column number, ...}} of this save (1.3.4)
         for e in edits:
             r, c = int(e["row"]), int(e["col"])
             if r <= hr or c < 1 or c > ncol:
@@ -539,10 +539,12 @@ class Tool:
                 raise ValueError(f"row {r}, {meta['columns'][c - 1]['name']} holds a formula: not edited from the page")
             cell.value = typed(e.get("value"), cell.value)
             _as_text(cell)
+            touched.setdefault(r, set()).add(c)
             changed += 1
         last = ws.max_row or hr
         for row in appends:
             last += 1
+            touched[last] = {c for c, v in enumerate(row[:ncol], 1) if str("" if v is None else v).strip()}
             for c, v in enumerate(row[:ncol], 1):
                 if c in locked:
                     continue
@@ -557,6 +559,16 @@ class Tool:
         if not changed:
             wb.close()
             return {"ok": True, "changed": 0, "mtime": fmt_t(cur), "mtime_ts": cur}
+        # 1.3.4: the plugin may refuse a value the tool cannot use (check_save(wid, sheet, rows) -> [message, ...], rows =
+        # [(row number, {column: value after the edit}, the names of the columns edited)]); nothing is written then
+        pl = self.plugin()
+        if pl is not None and hasattr(pl, "check_save"):
+            name = {c["col"]: c["name"] for c in meta["columns"]}
+            why = pl.check_save(wid, sheet, [(r, {name[c]: ws.cell(row=r, column=c).value for c in name},
+                                              {name[c] for c in cs if c in name}) for r, cs in sorted(touched.items())])
+            if why:
+                wb.close()
+                raise ValueError("Not saved. " + " ".join(why))
         bak = backup_file(p)                   # the backups are the server's own files (§2.4: never a user file)
         tmp = p.with_name(p.stem + ".ui_tmp" + p.suffix)
         wb.save(tmp)

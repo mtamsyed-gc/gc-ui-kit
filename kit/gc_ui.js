@@ -5,7 +5,7 @@
    glossary and A–Z index, the theme toggle (D-UI3) and the offline fallback. */
 window.GC = (function () {
   "use strict";
-  const KIT = "1.3.3";
+  const KIT = "1.3.4";
   const $ = (sel, root) => (root || document).querySelector(sel);
   const $$ = (sel, root) => Array.from((root || document).querySelectorAll(sel));
   const el = (tag, attrs, ...children) => {
@@ -354,6 +354,7 @@ window.GC = (function () {
     const grid = el("div", {});
     const msg = el("div", {});
     let info = null, cur = null, sheetData = null, edits = new Map(), appends = [];
+    let asked = 0;                       // 1.3.4: the number of the last sheet request (a late answer is dropped)
     let seen = null;                     // 1.3.0 (0BO 1): {exists, mtime} of the file as the editor last read it
     const edId = "ed-" + String(wid).replace(/[^\w-]/g, "_");
     const colStyle = el("style", {});    // 1.3.0 (0BO 2): the widths of this editor's columns
@@ -375,7 +376,7 @@ window.GC = (function () {
     bar.append(q, saveBtn, discardBtn, addBtn, excelBtn, reloadBtn, dirtyLbl);
     box.append(colStyle, lockBanner, tabs, bar, msg, grid, pager, legend, lists);
     const dirty = () => edits.size + appends.length;
-    const refreshDirty = () => { dirtyLbl.textContent = dirty() ? dirty() + " unsaved change" + (dirty() > 1 ? "s" : "") : ""; saveBtn.disabled = !dirty() || (sheetData && sheetData.readonly); discardBtn.disabled = !dirty(); };
+    const refreshDirty = () => { dirtyLbl.textContent = dirty() ? dirty() + " unsaved change" + (dirty() > 1 ? "s" : "") : ""; saveBtn.disabled = !dirty() || !sheetData || sheetData.readonly; addBtn.disabled = !sheetData || sheetData.readonly; discardBtn.disabled = !dirty(); };
     async function load() {
       // 1.3.0 (0BO 1): a missing file or a read error keeps the toolbar (Reload) and says so in the message area; the
       // page's poller calls box.watch() and the body reloads by itself once the file is written
@@ -393,8 +394,15 @@ window.GC = (function () {
     async function loadSheet(name, offset) {
       cur = name; $$("button", tabs).forEach((b) => { const on = b.firstChild.textContent === name; b.classList.toggle("on", on); b.setAttribute("aria-selected", String(on)); });
       grid.replaceChildren(el("p", { class: "muted" }, "Loading " + name + " …"));
-      try { sheetData = await api("/api/sheet?id=" + encodeURIComponent(wid) + "&sheet=" + encodeURIComponent(name) + "&offset=" + (offset || 0) + "&limit=" + (opts.limit || 200) + "&q=" + encodeURIComponent(q.value || "")); }
-      catch (e) { grid.replaceChildren(banner("stop", e.message)); return; }
+      // 1.3.4: two quick clicks ask for two sheets, and the answers can come back in any order: only the answer to the
+      // last request is shown, and it carries its sheet's name, which is where Save writes
+      const mine = ++asked;
+      sheetData = null; refreshDirty();
+      let d;
+      try { d = await api("/api/sheet?id=" + encodeURIComponent(wid) + "&sheet=" + encodeURIComponent(name) + "&offset=" + (offset || 0) + "&limit=" + (opts.limit || 200) + "&q=" + encodeURIComponent(q.value || "")); }
+      catch (e) { if (mine === asked) grid.replaceChildren(banner("stop", e.message)); return; }
+      if (mine !== asked) return;
+      sheetData = Object.assign(d, { sheet_name: name });
       if (!(offset > 0)) { /* keep edits across pages */ }
       render();
     }
@@ -444,20 +452,21 @@ window.GC = (function () {
       if (notes.length) msg.replaceChildren(banner("flag", "Saved. " + notes.join(" ")));
     }
     async function save() {
-      if (!dirty()) return;
-      const body = { id: wid, sheet: cur, mtime: sheetData.mtime_ts, edits: Array.from(edits, ([k, value]) => { const [row, col] = k.split(":").map(Number); return { row, col, value }; }), appends: appends.filter((r) => r.some((v) => v !== "")) };
+      if (!dirty() || !sheetData) return;        // a sheet still loading has nothing to save
+      const body = { id: wid, sheet: sheetData.sheet_name, mtime: sheetData.mtime_ts, edits: Array.from(edits, ([k, value]) => { const [row, col] = k.split(":").map(Number); return { row, col, value }; }), appends: appends.filter((r) => r.some((v) => v !== "")) };
+      const at = sheetData.offset;
+      // the user may have moved to another sheet while the save ran: that sheet, and what was typed there, stay as they are
+      const done = async (r) => { if (cur !== body.sheet) return; edits.clear(); appends = []; await loadSheet(cur, at); savedNotes(r); };
       saveBtn.disabled = true; saveBtn.replaceChildren(el("span", { class: "spin" }), " Saving");
       try {
         const r = await api("/api/sheet/save", body);
         toast("Saved " + r.changed + " change(s); backup kept");
-        edits.clear(); appends = [];
         if (seen) seen.mtime = r.mtime || seen.mtime;
         if (opts.onSaved) opts.onSaved(r);
-        await loadSheet(cur, sheetData.offset);
-        savedNotes(r);
+        await done(r);
       } catch (e) {
         if (e.status === 409 && /changed on disk/.test(e.message)) {
-          if (await confirm({ title: "Workbook changed on disk", body: e.message + " Overwrite those cells with the page's values?", ok: "Overwrite", danger: true })) { body.force = true; try { const r = await api("/api/sheet/save", body); toast("Saved " + r.changed + " change(s)"); edits.clear(); appends = []; await loadSheet(cur, sheetData.offset); savedNotes(r); } catch (e2) { msg.replaceChildren(banner("stop", e2.message)); } }
+          if (await confirm({ title: "Workbook changed on disk", body: e.message + " Overwrite those cells with the page's values?", ok: "Overwrite", danger: true })) { body.force = true; try { const r = await api("/api/sheet/save", body); toast("Saved " + r.changed + " change(s)"); await done(r); } catch (e2) { msg.replaceChildren(banner("stop", e2.message)); } }
         } else msg.replaceChildren(banner("stop", e.message));
       } finally { saveBtn.replaceChildren("Save"); refreshDirty(); }
     }
@@ -641,7 +650,7 @@ window.GC = (function () {
 
   // ---- theme (D-UI3)
   function applyTheme(t) { document.documentElement.setAttribute("data-theme", t); store.set("theme", t); $$(".theme-btn").forEach((b) => { b.textContent = t === "dark" ? "Light theme" : "Dark theme"; b.setAttribute("aria-pressed", String(t === "dark")); }); }
-  function themeButton() { const b = el("button", { class: "btn sm theme-btn", type: "button", onclick: () => applyTheme(document.documentElement.getAttribute("data-theme") === "dark" ? "light" : "dark") }, "Dark theme"); return b; }
+  function themeButton() { const b = el("button", { class: "btn sm theme-btn", type: "button", onclick: () => applyTheme(document.documentElement.getAttribute("data-theme") === "dark" ? "light" : "dark") }, document.documentElement.getAttribute("data-theme") === "dark" ? "Light theme" : "Dark theme"); b.setAttribute("aria-pressed", String(document.documentElement.getAttribute("data-theme") === "dark")); return b; }
   applyTheme(store.get("theme", window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light"));
 
   // ---- shell (UI_STANDARD §3)
