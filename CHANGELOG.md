@@ -10,7 +10,8 @@ Patch: no manifest key and no route change; a plugin without `check_save` sees n
 - **The Workbook view saves to the sheet that is shown.** Two quick tab clicks ask for two sheets and the answers can
   come back in any order: only the answer to the last request is shown, it carries its sheet's name, and Save writes
   there. Save and Add row wait until the sheet has loaded. A save that ends after the user moved to another sheet
-  leaves that sheet and its typed edits alone.
+  leaves that sheet and its typed edits alone. The edits leave the page's lists when the save is sent, so a tab click
+  during the save does not offer to discard them or carry them onto the other sheet; a failed save puts them back.
 - **A plugin may refuse a save.** `check_save(wid, sheet, rows)` (rows = `[(row number, {column: value after the edit},
   {columns edited})]`) returns messages; when it returns any, nothing is written and the page shows "Not saved. ...".
 - **The theme button names the theme it switches to** from the first paint (it read "Dark theme" on a dark page).

@@ -455,6 +455,11 @@ window.GC = (function () {
       if (!dirty() || !sheetData) return;        // a sheet still loading has nothing to save
       const body = { id: wid, sheet: sheetData.sheet_name, mtime: sheetData.mtime_ts, edits: Array.from(edits, ([k, value]) => { const [row, col] = k.split(":").map(Number); return { row, col, value }; }), appends: appends.filter((r) => r.some((v) => v !== "")) };
       const at = sheetData.offset;
+      // the edits leave the page's lists when they are sent: a tab click during the save neither asks to discard them nor
+      // carries them onto the other sheet; a save that fails puts them back if their sheet is still shown
+      const sent = new Map(edits), sentRows = appends;
+      edits.clear(); appends = [];
+      const putBack = () => { if (cur !== body.sheet) return; sent.forEach((v, k) => { if (!edits.has(k)) edits.set(k, v); }); appends = sentRows.concat(appends); };
       // the user may have moved to another sheet while the save ran: that sheet, and what was typed there, stay as they are
       const done = async (r) => { if (cur !== body.sheet) return; edits.clear(); appends = []; await loadSheet(cur, at); savedNotes(r); };
       saveBtn.disabled = true; saveBtn.replaceChildren(el("span", { class: "spin" }), " Saving");
@@ -466,8 +471,9 @@ window.GC = (function () {
         await done(r);
       } catch (e) {
         if (e.status === 409 && /changed on disk/.test(e.message)) {
-          if (await confirm({ title: "Workbook changed on disk", body: e.message + " Overwrite those cells with the page's values?", ok: "Overwrite", danger: true })) { body.force = true; try { const r = await api("/api/sheet/save", body); toast("Saved " + r.changed + " change(s)"); await done(r); } catch (e2) { msg.replaceChildren(banner("stop", e2.message)); } }
-        } else msg.replaceChildren(banner("stop", e.message));
+          if (await confirm({ title: "Workbook changed on disk", body: e.message + " Overwrite those cells with the page's values?", ok: "Overwrite", danger: true })) { body.force = true; try { const r = await api("/api/sheet/save", body); toast("Saved " + r.changed + " change(s)"); await done(r); } catch (e2) { putBack(); msg.replaceChildren(banner("stop", e2.message)); } }
+          else putBack();
+        } else { putBack(); msg.replaceChildren(banner("stop", e.message)); }
       } finally { saveBtn.replaceChildren("Save"); refreshDirty(); }
     }
     // ---- 1.3.0 (0BO 2): column widths: drag a header's right edge; double-click it = fit the content. Kept per workbook x
