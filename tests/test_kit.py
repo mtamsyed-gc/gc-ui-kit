@@ -628,7 +628,9 @@ def test_held():
         s.stop()
         shutil.rmtree(tmp, ignore_errors=True)
     js = (ROOT / "kit" / "gc_ui.js").read_text(encoding="utf-8")
-    check(js.count("savedNotes(r)") == 3 and 'Array.isArray(r.notes)' in js, "the Workbook view shows a save reply's notes after both save paths")
+    # 1.3.4: both save paths (plain and Overwrite) end in done(r), which shows the notes
+    check(js.count("savedNotes(r)") == 2 and js.count("await done(r)") == 2 and 'Array.isArray(r.notes)' in js,
+          "the Workbook view shows a save reply's notes after both save paths")
 
 
 # ---------------------------------------------------------------- 1.3.0 the browser components (Playwright; skips without)
