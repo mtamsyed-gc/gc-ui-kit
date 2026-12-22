@@ -5,7 +5,7 @@
    glossary and A–Z index, the theme toggle (D-UI3) and the offline fallback. */
 window.GC = (function () {
   "use strict";
-  const KIT = "1.3.4";
+  const KIT = "1.3.5";
   const $ = (sel, root) => (root || document).querySelector(sel);
   const $$ = (sel, root) => Array.from((root || document).querySelectorAll(sel));
   const el = (tag, attrs, ...children) => {
@@ -82,7 +82,8 @@ window.GC = (function () {
     return Math.round(d / 86400) + " d ago";
   }
   const fmtDur = (a, b) => { const s = Math.max(0, Math.round((new Date((b || nowIso()).replace(" ", "T")) - new Date(a.replace(" ", "T"))) / 1000)); return s < 60 ? s + " s" : Math.floor(s / 60) + " min " + (s % 60) + " s"; };
-  const nowIso = () => new Date().toISOString().slice(0, 19).replace("T", " ");
+  // 1.3.5: the local time, as the server writes its times (UTC made a running time 0 s east of Greenwich, and hours too long west of it)
+  const nowIso = () => { const d = new Date(); return new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 19).replace("T", " "); };
 
   // ---- table (sortable, numbers right-aligned, severity rows)
   function table(columns, rows, opts) {

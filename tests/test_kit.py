@@ -121,6 +121,7 @@ def make_fake(tmp: Path):
     script.write_text("import sys,time,os\nprint('step', sys.argv[1:], 'ENV', os.environ.get('FAKE_CLIENT')); time.sleep(float(sys.argv[1]) if sys.argv[1:] else 0); print('DONE')\nsys.exit(int(sys.argv[2]) if len(sys.argv)>2 else 0)\n")
     (ui / "fake" / "plugin.py").write_text("def state(tool, runner):\n    return {'hello': tool.client.name}\n"
                                            "def api_echo(tool, q):\n    return {'echo': q.get('x')}\n"
+                                           "def api_half(tool, q):\n    import zipfile\n    raise zipfile.BadZipFile('File is not a zip file')\n"
                                            "WRITE_ROUTES = {'notes': '02_Inputs/notes.json', 'evil': 'secret/x.csv', 'nowrite': '02_Inputs/never.json'}\n"
                                            "def post_notes(tool, body, out):\n"
                                            "    import json\n"
@@ -660,8 +661,46 @@ def test_port():
     shutil.rmtree(tmp, ignore_errors=True)
 
 
+def test_half_written():
+    """1.3.5: a workbook a step is saving is read again, and a page always gets an answer."""
+    from openpyxl import Workbook
+    tmp = Path(tempfile.mkdtemp(prefix="gcui_half_"))
+    p = tmp / "book.xlsx"
+    wb = Workbook()
+    wb.active["A1"] = "x"
+    wb.save(p)
+    whole = p.read_bytes()
+    p.write_bytes(whole[:len(whole) // 2])
+    threading.Timer(.5, lambda: p.write_bytes(whole)).start()
+    got = GS.read_workbook(p, read_only=True)
+    check(got.sheetnames == ["Sheet"], "a workbook that is being saved is read once it is whole")
+    got.close()
+    p.write_bytes(whole[:200])
+    try:
+        GS.read_workbook(p)
+        why = ""
+    except RuntimeError as e:
+        why = str(e)
+    check("book.xlsx cannot be read just now" in why, f"a workbook that stays unreadable is said in plain words ({why})")
+    shutil.rmtree(tmp, ignore_errors=True)
+    # over HTTP: an answer, not a dropped connection
+    tmp = Path(tempfile.mkdtemp(prefix="gcui_half2_"))
+    client, manifest = make_fake(tmp)
+    (client / "02_Inputs" / "Book.xlsx").write_bytes(b"PK half a workbook")
+    ev, hs = threading.Event(), []
+    threading.Thread(target=GS.serve, args=(manifest, client, 0, False), kwargs={"ready": lambda h: (hs.append(h), ev.set())}, daemon=True).start()
+    ev.wait(5)
+    url = f"http://127.0.0.1:{hs[0].server_address[1]}"
+    r = raw(url, "/api/workbook?id=book")
+    check(r[0] == 409 and b"cannot be read just now" in r[2], f"a half-written workbook over HTTP: 409 with the reason ({r[0]}, {r[2][:80]})")
+    r = raw(url, "/api/plugin/half")
+    check(r[0] == 409 and b"a step is saving it" in r[2], f"the same from a plugin route ({r[0]})")
+    hs[0].shutdown()
+    shutil.rmtree(tmp, ignore_errors=True)
+
+
 if __name__ == "__main__":
-    for t in (test_tokens, test_js, test_glossary, test_server, test_guards, test_write_route, test_held, test_row_options, test_port, test_vendor, test_browser):
+    for t in (test_tokens, test_js, test_glossary, test_server, test_guards, test_write_route, test_held, test_row_options, test_port, test_half_written, test_vendor, test_browser):
         print(f"--- {t.__name__}")
         t()
     print(f"\n{len(FAILS)} failure(s)")
