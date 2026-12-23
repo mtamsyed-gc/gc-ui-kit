@@ -493,7 +493,7 @@ window.GC = (function () {
       grid.replaceChildren(el("div", { class: "tbl-wrap", style: "max-height:520px" }, el("table", { class: "gc" }, el("thead", {}, th), el("tbody", {}, rows, news))));
       applyWidths();
       const from = d.offset + 1, to = d.offset + d.rows.length;
-      pager.replaceChildren(el("span", {}, d.n_rows ? "rows " + from + "–" + to + " of " + d.n_rows : "no rows"), d.offset > 0 ? el("button", { class: "btn sm", type: "button", onclick: () => loadSheet(cur, Math.max(0, d.offset - (opts.limit || 200))) }, "← Previous") : null, d.truncated ? el("button", { class: "btn sm", type: "button", onclick: () => loadSheet(cur, d.offset + d.rows.length) }, "Next →") : null, el("span", { class: "spacer" }), el("span", {}, "saved " + fmtWhen(d.mtime)));
+      pager.replaceChildren(...[el("span", {}, d.n_rows ? "rows " + from + "–" + to + " of " + d.n_rows : "no rows"), d.offset > 0 ? el("button", { class: "btn sm", type: "button", onclick: () => loadSheet(cur, Math.max(0, d.offset - (opts.limit || 200))) }, "← Previous") : null, d.truncated ? el("button", { class: "btn sm", type: "button", onclick: () => loadSheet(cur, d.offset + d.rows.length) }, "Next →") : null, el("span", { class: "spacer" }), el("span", {}, "saved " + fmtWhen(d.mtime))].filter(Boolean));      // 1.3.6: a button not needed printed "null"
       refreshDirty();
     }
     // 1.3.1: a save that stands but lost something says so. `notes` in the save reply (a list of sentences a tool's save
@@ -755,7 +755,7 @@ window.GC = (function () {
         const tog = el("button", { type: "button", class: "nav-tog", "aria-controls": list.id, onclick: () => { set(list.hidden); store.set("nav." + sid, !list.hidden); } }, el("span", { class: "chev", "aria-hidden": "true" }, "›"));
         for (const c of own) {
           const n = $(".head .num", c), a = el("a", { href: "#" + c.id, class: (o.mirror || []).filter((k) => c.classList.contains(k)).join(" ") || null, onclick: (e) => { if (o.go) { e.preventDefault(); o.go(c.id); } } },
-            el("span", { class: "st", "aria-hidden": "true" }), el("span", { class: "lbl" }, (n ? n.textContent + " " : "") + $("h3", c).textContent), el("span", { class: "sr-only" }));
+            el("span", { class: "st", "aria-hidden": "true" }), el("span", { class: "lbl" }, (n && !$("h3", c).textContent.startsWith(n.textContent + " ") ? n.textContent + " " : "") + $("h3", c).textContent), el("span", { class: "sr-only" }));
           navCards.set(c.id, a); list.append(a); navMark(c); eye.observe(c);
         }
         $(".nav-row", box).append(tog); box.append(list); set(store.get("nav." + sid, false) === true);
