@@ -14,7 +14,7 @@ call.
   FLAG), or for a FLAG or STOP after it had been fine. Kept for the browser tab (sessionStorage), a reload included. Two
   statuses set in one redraw count as the last one. `aria-expanded` now follows every way a card opens.
 - **`GC.goTo(node)`**: scroll to a card or section and hold the place for 7 seconds while cards above it load or open, or
-  until the user scrolls, clicks or presses a key. The search palette uses it.
+  until the user scrolls (by any means), clicks or presses a key. The search palette uses it.
 - **The row count under a workbook tab** no longer ends in "nullnull" when all its rows fit on one page.
 - **The index lists the cards of a section.** `sh.navCards({go, mirror})`, called once the cards are built, gives each
   section of the index a button that unfolds its cards, each with its status. Folded at first; what the user unfolds is

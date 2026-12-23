@@ -165,15 +165,21 @@ window.GC = (function () {
     if (!node) return;
     if (unhold) unhold();
     node.scrollIntoView({ block: "start" });
-    let at = node.getBoundingClientRect().top, on = true;
+    const top = () => node.getBoundingClientRect().top;
+    // a scroll while the page itself did not change is the user's too (a screen reader, an assistive tool): let go
+    let at = top(), off = at + scrollY, y = scrollY, on = true, changed = false;
+    const seen = new MutationObserver(() => { changed = true; });
     const till = performance.now() + (ms || 7000), kinds = ["wheel", "touchmove", "pointerdown", "keydown"];
-    const end = () => { on = false; unhold = null; kinds.forEach((k) => removeEventListener(k, end, true)); };
+    const end = () => { on = false; unhold = null; seen.disconnect(); kinds.forEach((k) => removeEventListener(k, end, true)); };
     unhold = end;
+    seen.observe(document.body, { childList: true, subtree: true, attributes: true, characterData: true });
     kinds.forEach((k) => addEventListener(k, end, { capture: true, passive: true }));
     const look = () => {
       if (!on) return;
       if (performance.now() > till || !node.isConnected) { end(); return; }
-      if (Math.abs(node.getBoundingClientRect().top - at) > 2) { node.scrollIntoView({ block: "start" }); at = node.getBoundingClientRect().top; }
+      if (Math.abs(scrollY - y) > 2 && !changed && Math.abs(top() + scrollY - off) <= 2) { end(); return; }
+      if (Math.abs(top() - at) > 2) { node.scrollIntoView({ block: "start" }); at = top(); }
+      off = top() + scrollY; y = scrollY; changed = false;
       requestAnimationFrame(look);
     };
     requestAnimationFrame(look);
