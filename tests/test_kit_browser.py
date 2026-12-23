@@ -130,6 +130,16 @@ def main():
     try:
         with sync_playwright() as p:
             br = p.chromium.launch(executable_path=chrome, headless=True)
+            # 1.3.5: a run started 75 s ago on the server's clock (local time) has run for 75 s, whatever the time zone
+            for tz in ("Asia/Dubai", "America/New_York", "UTC"):
+                cz = br.new_context(timezone_id=tz)
+                pz = cz.new_page()
+                pz.goto(url)
+                pz.wait_for_function("() => window.GC")
+                d = pz.evaluate("""() => { const p = (n) => String(n).padStart(2, "0"), t = new Date(Date.now() - 75000);
+                    return GC.fmtDur(t.getFullYear() + "-" + p(t.getMonth() + 1) + "-" + p(t.getDate()) + " " + p(t.getHours()) + ":" + p(t.getMinutes()) + ":" + p(t.getSeconds())); }""")
+                check(d.startswith("1 min 1"), f"the running time of a run in {tz}: {d}")
+                cz.close()
             ctx = br.new_context(viewport={"width": 1300, "height": 1000})
             pg = ctx.new_page()
             pg.on("pageerror", lambda e: errors.append(str(e)))

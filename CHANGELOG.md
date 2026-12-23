@@ -3,6 +3,16 @@
 Older entries (1.0.x - 1.2.2) are the "Manifest schema notes" in README.md. Each tool re-vendors on its own release
 cycle (`py tools/vendor.py <tool>/ui/kit`, then set the manifest's `kit_build` to the new number).
 
+## 1.3.5 (2026-12-22, Merit page interface enhancements)
+
+Patch: no manifest key and no route change.
+
+- **The running time of a run counts in local time.** The server writes local times and the page took the present moment
+  in UTC, so in Dubai a run showed "running 0 s" for its first four hours. `fmtDur` now compares local with local.
+- **A page that reads a workbook while a step saves it gets an answer.** The server raised on the half-written file and
+  dropped the connection; it now reads again for about 2 seconds, then answers 409 with the reason (`read_workbook`).
+- `UI_STANDARD.md` UI-0.6: a page may show the headline figures its tool has already written (D-UI5 amended).
+
 ## 1.3.4 (2026-12-19, Merit page audit fixes)
 
 Patch: no manifest key and no route change; a plugin without `check_save` sees no change.

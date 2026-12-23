@@ -49,12 +49,13 @@ import sys
 import threading
 import time
 import webbrowser
+import zipfile
 from datetime import datetime, date
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
-KIT_VERSION = "1.3.4"
+KIT_VERSION = "1.3.5"
 MAX_ROWS = 500
 LOG_TAIL = 300
 BACKUPS_KEPT = 10
@@ -107,6 +108,19 @@ def read_csv_rows(p: Path, limit=MAX_ROWS, q: str = ""):
             if n <= limit:
                 rows.append(row)
     return header, rows, n
+
+
+def read_workbook(p: Path, **how):
+    """openpyxl's load_workbook for a page that only reads. A step may be saving the workbook at that moment: the file is
+    then half written or held; tried again for about 2 seconds, then said in plain words (HTTP 409)."""
+    from openpyxl import load_workbook
+    for wait in (.3, .6, 1.2, 0):
+        try:
+            return load_workbook(p, **how)
+        except (zipfile.BadZipFile, EOFError, PermissionError):
+            if wait:
+                time.sleep(wait)
+    raise RuntimeError(f"{Path(p).name} cannot be read just now: a step is saving it or another program holds it. Try again in a moment; if it stays, the file is damaged.")
 
 
 def file_in_use(p: Path) -> bool:
@@ -414,13 +428,12 @@ class Tool:
         """{sheet: meta} for an editable workbook, from one full openpyxl load per (path, mtime); cached. A large
         reference sheet (100k rows) makes the full load slow, so rows are read in read-only mode (sheet()) and the
         meta is warmed in the background at start (warm_meta)."""
-        from openpyxl import load_workbook
         w, p = self.workbook(wid)
         key = (str(p), mtime(p))
         with self._meta_lock:
             if key in self._meta:
                 return self._meta[key]
-        wb = load_workbook(p)
+        wb = read_workbook(p)
         out = {}
         for ws in wb.worksheets:
             try:
@@ -443,14 +456,13 @@ class Tool:
                 pass
 
     def workbook_info(self, wid: str) -> dict:
-        from openpyxl import load_workbook
         w, p = self.workbook(wid)
         info = {"id": wid, "title": w.get("title", p.name), "path": self.rel(p), "exists": p.exists(),
                 "mtime": fmt_t(mtime(p)), "in_use": False, "sheets": [], "help": w.get("help", "")}
         if not p.exists():
             return info
         info["in_use"] = file_in_use(p)
-        wb = load_workbook(p, read_only=True)
+        wb = read_workbook(p, read_only=True)
         ro = set(w.get("readonly_sheets", []))
         hidden = set(w.get("hidden_sheets", []))
         for ws in wb.worksheets:
@@ -463,7 +475,6 @@ class Tool:
         return info
 
     def sheet(self, wid: str, sheet: str, offset=0, limit=MAX_ROWS, q="") -> dict:
-        from openpyxl import load_workbook
         w, p = self.workbook(wid)
         if not p.exists():
             raise ValueError("workbook not found")
@@ -472,7 +483,7 @@ class Tool:
             raise ValueError(f"no sheet {sheet}")
         meta = metas[sheet]
         hr, ncol = meta["header_row"], meta["ncol"]
-        wb = load_workbook(p, read_only=True, data_only=False)
+        wb = read_workbook(p, read_only=True, data_only=False)
         ws = wb[sheet]
         rows, n, ql = [], 0, q.lower()
         max_scan = hr + int(w.get("max_rows", 20000))
@@ -1047,6 +1058,8 @@ class Handler(BaseHTTPRequestHandler):
             return self.send_json({"error": str(e)}, 400)
         except RuntimeError as e:
             return self.send_json({"error": str(e)}, 409)
+        except (zipfile.BadZipFile, PermissionError) as e:      # a plugin route met a file a step is writing
+            return self.send_json({"error": f"A file cannot be read just now: a step is saving it or another program holds it. Try again in a moment. ({e})"}, 409)
 
     def manifest_view(self) -> dict:
         t = self.tool
@@ -1098,8 +1111,7 @@ class Handler(BaseHTTPRequestHandler):
         if p.suffix.lower() == ".csv":
             header, rows, n = read_csv_rows(p, limit, q)
         elif p.suffix.lower() in (".xlsx", ".xlsm"):
-            from openpyxl import load_workbook
-            wb = load_workbook(p, read_only=True, data_only=True)
+            wb = read_workbook(p, read_only=True, data_only=True)
             ws = wb[sheet] if sheet and sheet in wb.sheetnames else wb.worksheets[0]
             it = ws.iter_rows(values_only=True)
             header = [("" if v is None else str(v)) for v in next(it, [])]
