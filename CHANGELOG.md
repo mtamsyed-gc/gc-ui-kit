@@ -3,6 +3,24 @@
 Older entries (1.0.x - 1.2.2) are the "Manifest schema notes" in README.md. Each tool re-vendors on its own release
 cycle (`py tools/vendor.py <tool>/ui/kit`, then set the manifest's `kit_build` to the new number).
 
+## 1.3.6 (2026-12-23, Merit page warnings and navigation; UI_STANDARD UI-0.7)
+
+Patch: no manifest key and no route change. A tool gains the first three at its next re-vendor; the index lines need one
+call.
+
+- **A card the user closes stays closed.** `setStatus("flag" | "stop")` opened the card on every state poll, so a card
+  closed by the user was open again within three seconds. A card still opens by itself when its status becomes FLAG or
+  STOP; once the user has closed it, it opens again only for something graver than when it was closed (a STOP after a
+  FLAG), or for a FLAG or STOP after it had been fine. Kept for the browser tab (sessionStorage), a reload included. Two
+  statuses set in one redraw count as the last one. `aria-expanded` now follows every way a card opens.
+- **`GC.goTo(node)`**: scroll to a card or section and hold the place for 7 seconds while cards above it load or open, or
+  until the user scrolls (by any means), clicks or presses a key. The search palette uses it.
+- **The row count under a workbook tab** no longer ends in "nullnull" when all its rows fit on one page.
+- **The index lists the cards of a section.** `sh.navCards({go, mirror})`, called once the cards are built, gives each
+  section of the index a button that unfolds its cards, each with its status. Folded at first; what the user unfolds is
+  remembered. `go(id)` opens a card; `mirror` names the classes by which the page hides a card. `card.status` and
+  `card.statusText` hold what was last set.
+
 ## 1.3.5 (2026-12-22, Merit page interface enhancements)
 
 Patch: no manifest key and no route change.

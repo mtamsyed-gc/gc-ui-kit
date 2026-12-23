@@ -36,6 +36,15 @@ code, .mono { font-family: var(--mono); font-size: var(--fs-1); }
 .gc-nav a:hover { background: var(--teal-soft); }
 .gc-nav a.on { border-left-color: var(--teal); background: var(--card-2); font-weight: 600; }
 .gc-nav a .pill { font-size: 10px; padding: 0 6px; }
+.gc-nav .nav-row { display: flex; align-items: stretch; } .gc-nav .nav-row > a { flex: 1; min-width: 0; padding-right: var(--sp-1); }
+.gc-nav .nav-tog { all: unset; cursor: pointer; width: 28px; flex: none; text-align: center; color: var(--ink-3); font-size: var(--fs-2); }
+.gc-nav .nav-tog:hover { background: var(--teal-soft); } .gc-nav .nav-tog:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
+.gc-nav .nav-tog .chev { display: inline-block; transition: transform .15s; } .gc-nav .nav-tog[aria-expanded="true"] .chev { transform: rotate(90deg); }
+.gc-nav .nav-sub { padding-bottom: var(--sp-1); }
+.gc-nav .nav-sub a { padding: 3px var(--sp-3) 3px 34px; font-size: var(--fs-0); color: var(--ink-2); }
+.gc-nav .nav-sub a .st { width: 12px; flex: none; text-align: center; font-weight: 600; color: var(--ink-3); }
+.gc-nav .nav-sub a .st.s-ok { color: var(--ok); } .gc-nav .nav-sub a .st.s-flag { color: var(--flag); } .gc-nav .nav-sub a .st.s-stop { color: var(--stop); }
+.gc-nav .nav-sub a .st.s-running { color: var(--run); } .gc-nav .nav-sub a .st.s-info { color: var(--info); }
 .gc-main { padding: var(--sp-4) var(--sp-5) 80px; display: grid; gap: var(--sp-4); align-content: start; min-width: 0; }
 .gc-main > section.sec { scroll-margin-top: calc(var(--header-h) + var(--sp-3)); display: grid; gap: var(--sp-3); }
 .gc-main h2.sec-title { margin: var(--sp-3) 0 0; font-size: var(--fs-4); color: var(--navy); font-weight: 600; display: flex; align-items: baseline; gap: var(--sp-3); }

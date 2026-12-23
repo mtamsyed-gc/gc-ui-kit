@@ -5,7 +5,7 @@
    glossary and A–Z index, the theme toggle (D-UI3) and the offline fallback. */
 window.GC = (function () {
   "use strict";
-  const KIT = "1.3.5";
+  const KIT = "1.3.6";
   const $ = (sel, root) => (root || document).querySelector(sel);
   const $$ = (sel, root) => Array.from((root || document).querySelectorAll(sel));
   const el = (tag, attrs, ...children) => {
@@ -28,6 +28,10 @@ window.GC = (function () {
   const store = {
     get(k, d) { try { const v = localStorage.getItem("gc." + k); return v === null ? d : JSON.parse(v); } catch (e) { return d; } },
     set(k, v) { try { localStorage.setItem("gc." + k, JSON.stringify(v)); } catch (e) { /* storage unavailable */ } },
+  };
+  const tabStore = {                 // this browser tab only: survives a reload, does not reach another client's page
+    get(k) { try { return JSON.parse(sessionStorage.getItem("gc." + k)); } catch (e) { return null; } },
+    set(k, v) { try { if (v === null) sessionStorage.removeItem("gc." + k); else sessionStorage.setItem("gc." + k, JSON.stringify(v)); } catch (e) { /* storage unavailable */ } },
   };
 
   // ---- API
@@ -106,6 +110,15 @@ window.GC = (function () {
   function tableHead(title, n, extra) { return el("div", { class: "tbl-head" }, el("b", {}, title), n !== undefined ? el("span", { class: "n" }, n + " rows") : null, extra); }
 
   // ---- cards (UI_STANDARD §4)
+  const GRAVE = { flag: 1, stop: 2 };
+  const navCards = new Map();                       // card id -> its line in the index (shell.navCards)
+  function navMark(c) {
+    const a = navCards.get(c.id); if (!a) return;
+    const st = STATUS[c.status] && c.status !== "none" ? c.status : null;
+    $(".st", a).className = "st" + (st ? " s-" + st : ""); $(".st", a).textContent = st ? STATUS[st].ic : "";
+    const said = st ? STATUS[st].label + (c.statusText && c.statusText !== STATUS[st].label ? ": " + c.statusText : "") : "";
+    $(".sr-only", a).textContent = said ? " (" + said + ")" : ""; a.title = $(".lbl", a).textContent + (said ? " · " + said : "");
+  }
   function card(opts) {
     // opts: id, num, title, sub, status, open, always, body
     const titleEl = el("h3", {}, opts.title);
@@ -113,20 +126,63 @@ window.GC = (function () {
     const pillbox = el("span", { class: "pillbox" });
     const c = el("section", { class: "gc-card " + (opts.always ? "always " : "") + (opts.open ? "open " : "") + "s-" + (opts.status || "none"), id: opts.id, "aria-labelledby": opts.id ? opts.id + "-t" : null });
     titleEl.id = opts.id ? opts.id + "-t" : null;
-    let head;
+    // 1.3.6: a card the user closes stays closed. shut = how grave the card was when it was closed (0 fine, 1 FLAG, 2 STOP;
+    // null = not closed by the user): it opens by itself again only for something graver, or for a FLAG or STOP after it was fine
+    const key = "card." + opts.id;
+    let head, tog = null, shut = opts.id && !opts.always ? tabStore.get(key + ".shut") : null, due = false;
+    const setShut = (v) => { if (v === shut) return; shut = v; if (opts.id) tabStore.set(key + ".shut", v); };
+    const show = (on) => { c.classList.toggle("open", on); if (tog) tog.setAttribute("aria-expanded", String(on)); };
+    const settle = () => {                          // once per turn: a page may set a status twice in one redraw, the last one counts
+      due = false;
+      const g = GRAVE[c.status] || 0;
+      if (shut === null) { if (g) show(true); return; }
+      if (g > shut) { setShut(null); show(true); } else if (!g && (c.status === "ok" || c.status === "info" || c.status === "none")) setShut(0);
+    };
     if (opts.always) head = el("div", { class: "head" }, headInner, el("span", { class: "spacer" }), pillbox);
     else {
-      const tog = el("button", { class: "toggle", type: "button", "aria-expanded": String(!!opts.open), onclick: () => { c.classList.toggle("open"); tog.setAttribute("aria-expanded", String(c.classList.contains("open"))); store.set("card." + opts.id, c.classList.contains("open")); } }, headInner, el("span", { class: "spacer" }), el("span", { class: "chev", "aria-hidden": "true" }, "›"));
+      tog = el("button", { class: "toggle", type: "button", "aria-expanded": String(!!opts.open), onclick: () => { const on = !c.classList.contains("open"); show(on); setShut(on ? null : GRAVE[c.status] || 0); store.set(key, on); } }, headInner, el("span", { class: "spacer" }), el("span", { class: "chev", "aria-hidden": "true" }, "›"));
       head = el("div", { class: "head" }, tog, pillbox);
-      if (opts.id && store.get("card." + opts.id) === true) { c.classList.add("open"); tog.setAttribute("aria-expanded", "true"); }
+      if (opts.id && store.get(key) === true) show(true);
+      if (shut !== null) show(false);
     }
     const body = el("div", { class: "body" }, opts.body || []);
     c.append(head, body);
-    c.setStatus = (s, text) => { c.className = c.className.replace(/\bs-\w+/g, "").trim() + " s-" + (s || "none"); pillbox.replaceChildren(pill(s, text)); if ((s === "stop" || s === "flag") && !opts.always) c.classList.add("open"); };
+    c.status = opts.status || "none"; c.statusText = "";
+    c.setStatus = (s, text) => {
+      c.className = c.className.replace(/\bs-\w+/g, "").trim() + " s-" + (s || "none"); pillbox.replaceChildren(pill(s, text));
+      c.status = s || "none"; c.statusText = text || ""; navMark(c);
+      if (!opts.always && !due) { due = true; queueMicrotask(settle); }
+    };
     c.setBody = (...nodes) => body.replaceChildren(...nodes.flat(Infinity).filter(Boolean));
-    c.body = body; c.head = head; c.open = () => c.classList.add("open");
+    c.body = body; c.head = head; c.open = () => { if (!opts.always) { setShut(null); show(true); } };
     if (opts.status) c.setStatus(opts.status);
     return c;
+  }
+  // 1.3.6: go to a card or section and stay there. What loads or opens above it in the next seconds moves the page; the
+  // place is put right until the user scrolls, clicks or presses a key
+  let unhold = null;
+  function goTo(node, ms) {
+    if (!node) return;
+    if (unhold) unhold();
+    node.scrollIntoView({ block: "start" });
+    const top = () => node.getBoundingClientRect().top;
+    // a scroll while the page itself did not change is the user's too (a screen reader, an assistive tool): let go
+    let at = top(), off = at + scrollY, y = scrollY, on = true, changed = false;
+    const seen = new MutationObserver(() => { changed = true; });
+    const till = performance.now() + (ms || 7000), kinds = ["wheel", "touchmove", "pointerdown", "keydown"];
+    const end = () => { on = false; unhold = null; seen.disconnect(); kinds.forEach((k) => removeEventListener(k, end, true)); };
+    unhold = end;
+    seen.observe(document.body, { childList: true, subtree: true, attributes: true, characterData: true });
+    kinds.forEach((k) => addEventListener(k, end, { capture: true, passive: true }));
+    const look = () => {
+      if (!on) return;
+      if (performance.now() > till || !node.isConnected) { end(); return; }
+      if (Math.abs(scrollY - y) > 2 && !changed && Math.abs(top() + scrollY - off) <= 2) { end(); return; }
+      if (Math.abs(top() - at) > 2) { node.scrollIntoView({ block: "start" }); at = top(); }
+      off = top() + scrollY; y = scrollY; changed = false;
+      requestAnimationFrame(look);
+    };
+    requestAnimationFrame(look);
   }
   const part = (title, ...nodes) => el("div", { class: "part" }, el("div", { class: "ttl" }, title), nodes);
   const note = (text) => el("p", { class: "note" }, text);
@@ -443,7 +499,7 @@ window.GC = (function () {
       grid.replaceChildren(el("div", { class: "tbl-wrap", style: "max-height:520px" }, el("table", { class: "gc" }, el("thead", {}, th), el("tbody", {}, rows, news))));
       applyWidths();
       const from = d.offset + 1, to = d.offset + d.rows.length;
-      pager.replaceChildren(el("span", {}, d.n_rows ? "rows " + from + "–" + to + " of " + d.n_rows : "no rows"), d.offset > 0 ? el("button", { class: "btn sm", type: "button", onclick: () => loadSheet(cur, Math.max(0, d.offset - (opts.limit || 200))) }, "← Previous") : null, d.truncated ? el("button", { class: "btn sm", type: "button", onclick: () => loadSheet(cur, d.offset + d.rows.length) }, "Next →") : null, el("span", { class: "spacer" }), el("span", {}, "saved " + fmtWhen(d.mtime)));
+      pager.replaceChildren(...[el("span", {}, d.n_rows ? "rows " + from + "–" + to + " of " + d.n_rows : "no rows"), d.offset > 0 ? el("button", { class: "btn sm", type: "button", onclick: () => loadSheet(cur, Math.max(0, d.offset - (opts.limit || 200))) }, "← Previous") : null, d.truncated ? el("button", { class: "btn sm", type: "button", onclick: () => loadSheet(cur, d.offset + d.rows.length) }, "Next →") : null, el("span", { class: "spacer" }), el("span", {}, "saved " + fmtWhen(d.mtime))].filter(Boolean));      // 1.3.6: a button not needed printed "null"
       refreshDirty();
     }
     // 1.3.1: a save that stands but lost something says so. `notes` in the save reply (a list of sentences a tool's save
@@ -648,7 +704,7 @@ window.GC = (function () {
     };
     const run = (q) => { const ql = q.trim().toLowerCase(); hits = !ql ? [] : indexEntries.filter((e) => (e.label + " " + (e.keywords || "")).toLowerCase().includes(ql)).slice(0, 40); sel = 0; paint(); };
     const paint = () => { const groups = {}; hits.forEach((h, i) => (groups[h.type] = groups[h.type] || []).push([h, i])); res.replaceChildren(...Object.entries(groups).flatMap(([t, hs]) => [el("div", { class: "grp" }, t), ...hs.map(([h, i]) => el("a", { href: "#", class: i === sel ? "on" : "", role: "option", "aria-selected": String(i === sel), onclick: (e) => { e.preventDefault(); go(h); } }, h.label, el("span", { class: "k" }, h.anchor ? "#" + h.anchor : t)))])); if (!hits.length && inp.value.trim()) res.replaceChildren(el("div", { class: "grp" }, "no match")); };
-    const go = (h) => { close(); if (h.anchor) { const t = document.getElementById(h.anchor); if (t) { t.scrollIntoView({ block: "start" }); if (t.classList.contains("gc-card")) t.open && t.open(); const f = $("button.toggle, a, input, button", t); if (f) f.focus(); } } else if (h.term) showTerm(h.term); else if (h.doc) showDoc(h.doc, h.label); };
+    const go = (h) => { close(); if (h.anchor) { const t = document.getElementById(h.anchor); if (t) { if (t.classList.contains("gc-card")) t.open && t.open(); goTo(t); const f = $("button.toggle, a, input, button", t); if (f) f.focus({ preventScroll: true }); } } else if (h.term) showTerm(h.term); else if (h.doc) showDoc(h.doc, h.label); };
     const open = () => { ensure(); p.classList.add("open"); inp.value = ""; run(""); inp.focus(); };
     const close = () => { if (p) p.classList.remove("open"); };
     return { open, close };
@@ -680,7 +736,7 @@ window.GC = (function () {
       if (s.hidden) continue;
       if (s.group && s.group !== grp) { grp = s.group; nav.append(el("div", { class: "grp" }, grp)); }
       const a = el("a", { href: "#" + s.id, id: "nav-" + s.id }, el("span", { class: "num" }, s.num || ""), el("span", { class: "lbl" }, s.title), el("span", { class: "navpill" }));
-      nav.append(a);
+      nav.append(el("div", { class: "nav-sec", id: "navsec-" + s.id }, el("div", { class: "nav-row" }, a)));
       const sec = el("section", { class: "sec", id: s.id, "aria-labelledby": s.id + "-h" }, el("h2", { class: "sec-title", id: s.id + "-h" }, s.num ? el("span", { class: "num" }, s.num) : null, s.title, s.sub ? el("span", { class: "sub" }, s.sub) : null));
       main.append(sec); secs[s.id] = sec;
     }
@@ -690,8 +746,29 @@ window.GC = (function () {
     // active section in the index
     const io = new IntersectionObserver((ents) => { for (const e of ents) if (e.isIntersecting) { $$("a", nav).forEach((a) => a.classList.toggle("on", a.getAttribute("href") === "#" + e.target.id)); } }, { rootMargin: "-20% 0px -70% 0px" });
     Object.values(secs).forEach((s) => io.observe(s));
+    // 1.3.6: under each section of the index, its cards. Closed until the user opens it; each browser remembers what was
+    // open. Called once the page has built its cards. opts: go(id) (open a card; default: its anchor), mirror: the classes
+    // by which the page hides a card, which hide its line too
+    function navLines(o) {
+      o = o || {};
+      const seen = new Map();
+      const eye = new IntersectionObserver((ents) => { for (const e of ents) seen.set(e.target.id, e.isIntersecting); for (const [id, a] of navCards) a.classList.toggle("on", !!seen.get(id)); }, { rootMargin: "-12% 0px -80% 0px" });
+      for (const [sid, sec] of Object.entries(secs)) {
+        const box = document.getElementById("navsec-" + sid), own = $$(".gc-card[id]", sec).filter((c) => !c.parentElement.closest(".gc-card"));
+        if (!box || !own.length || $(".nav-tog", box)) continue;
+        const name = $("#nav-" + sid + " .lbl").textContent, list = el("div", { class: "nav-sub", id: "navsub-" + sid });
+        const set = (on) => { list.hidden = !on; tog.setAttribute("aria-expanded", String(on)); tog.setAttribute("aria-label", (on ? "Hide" : "Show") + " the cards of " + name); tog.title = tog.getAttribute("aria-label"); };
+        const tog = el("button", { type: "button", class: "nav-tog", "aria-controls": list.id, onclick: () => { set(list.hidden); store.set("nav." + sid, !list.hidden); } }, el("span", { class: "chev", "aria-hidden": "true" }, "›"));
+        for (const c of own) {
+          const n = $(".head .num", c), a = el("a", { href: "#" + c.id, class: (o.mirror || []).filter((k) => c.classList.contains(k)).join(" ") || null, onclick: (e) => { if (o.go) { e.preventDefault(); o.go(c.id); } } },
+            el("span", { class: "st", "aria-hidden": "true" }), el("span", { class: "lbl" }, (n && !$("h3", c).textContent.startsWith(n.textContent + " ") ? n.textContent + " " : "") + $("h3", c).textContent), el("span", { class: "sr-only" }));
+          navCards.set(c.id, a); list.append(a); navMark(c); eye.observe(c);
+        }
+        $(".nav-row", box).append(tog); box.append(list); set(store.get("nav." + sid, false) === true);
+      }
+    }
     return {
-      sections: secs, main, nav, header,
+      sections: secs, main, nav, header, navCards: navLines,
       setMeta: (...nodes) => meta.replaceChildren(...nodes.flat(Infinity)),
       setOverall: (s, text) => overall.replaceChildren(pill(s, text)),
       setNavStatus: (id, s) => { const a = $("#nav-" + id); if (a) $(".navpill", a).replaceChildren(s ? pill(s) : ""); },
@@ -712,5 +789,5 @@ window.GC = (function () {
 
   return { KIT, $, $$, el, esc, api, toast, announce, pill, worst, STATUS, table, tableHead, card, part, note, banner, copyBtn, cmdCard, runButton, stopButton, openBtn,
     logView, fileList, statusDot, DOT, thumbSlot, sortable, confirm, prompt, editor, promptCard, md, loadGlossary, glossarySection, indexSection, buildIndex, showTerm, term, tip, showDoc, panel, palette,
-    shell, poll, fmtNum, fmtWhen, fmtDur, ago, slug, store, get state() { return state; }, get running() { return running(); }, get glossary() { return glossary; }, get offline() { return offline; } };
+    shell, poll, goTo, fmtNum, fmtWhen, fmtDur, ago, slug, store, get state() { return state; }, get running() { return running(); }, get glossary() { return glossary; }, get offline() { return offline; } };
 })();
