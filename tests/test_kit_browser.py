@@ -66,6 +66,89 @@ PAGE = r"""<!doctype html><html lang="en"><head><meta charset="utf-8"><title>kit
 </script></body></html>"""
 
 
+# 1.3.6: a page with the shell: cards in sections, the index with a section's cards, statuses set as a poll sets them
+SHELL = r"""<!doctype html><html lang="en"><head><meta charset="utf-8"><title>kit shell</title>
+<link rel="stylesheet" href="../kit/gc_tokens.css"><link rel="stylesheet" href="../kit/gc_ui.css"><script src="../kit/gc_ui.js"></script></head>
+<body><script>
+  const { el, card } = GC;
+  const sh = GC.shell({ title: "T", sections: [{ id: "one", num: "1", title: "One" }, { id: "two", num: "2", title: "Two" }] });
+  window.C = {};
+  const add = (sec, id, o) => { const c = card(Object.assign({ id, title: "Card " + id, body: el("div", { style: "height:300px" }, "body") }, o)); sh.sections[sec].append(c); C[id] = c; };
+  add("one", "a", { num: "01" }); add("one", "b", {}); add("one", "w", { always: true }); add("two", "t", {}); add("two", "h", {}); add("two", "z", { body: el("div", { style: "height:2000px" }, "long") });
+  C.h.classList.add("gone");
+  sh.navCards({ go: (id) => { C[id].open(); GC.goTo(C[id]); }, mirror: ["gone"] });
+  document.head.append(el("style", {}, ".gone { display: none !important; }"));
+</script></body></html>"""
+
+
+def shell_checks(br, url):
+    pg = br.new_page(viewport={"width": 1366, "height": 700})
+    errs = []
+    pg.on("pageerror", lambda e: errs.append(str(e)))
+    pg.goto(url + "page/shell.html")
+    isopen = lambda i: pg.evaluate("i => [C[i].classList.contains('open'), C[i].querySelector('.toggle').getAttribute('aria-expanded')]", i)
+    say = lambda i, *st: pg.evaluate("async ([i, st]) => { for (const s of st) C[i].setStatus(s, s + ' text'); await new Promise((r) => setTimeout(r, 0)); }", [i, list(st)])
+    # a card the user closes stays closed
+    say("a", "flag")
+    check(isopen("a") == [True, "true"], f"card: a FLAG opens it, and says so to a screen reader ({isopen('a')})")
+    pg.click("#a .toggle")
+    for _ in range(3):
+        say("a", "flag")
+    check(isopen("a") == [False, "false"], "card: closed by the user with a FLAG, the next polls leave it closed")
+    say("a", "running"); say("a", "stale"); say("a", "flag")
+    check(isopen("a")[0] is False, "card: the same FLAG after a new run leaves it closed")
+    pg.reload()
+    say("a", "flag")
+    check(isopen("a")[0] is False, "card: and after a reload of the page")
+    say("a", "stop")
+    check(isopen("a")[0] is True, "card: a STOP opens it again")
+    pg.click("#a .toggle")
+    say("a", "ok", "stop"); say("a", "ok", "stop")
+    check(isopen("a")[0] is False, "card: two statuses in one redraw count as the last one (closed with a STOP it stays closed)")
+    say("a", "ok"); check(isopen("a")[0] is False, "card: OK does not open it")
+    say("a", "flag"); check(isopen("a")[0] is True, "card: a new FLAG after an OK does")
+    pg2 = br.new_page()
+    pg2.goto(url + "page/shell.html")
+    pg2.evaluate("C.b.setStatus('stop')")
+    check(pg2.evaluate("async () => { await 0; return C.b.classList.contains('open'); }"), "card: another tab is not told what was closed in this one")
+    pg2.close()
+    # the index: the cards of a section
+    check(not pg.is_visible("#navsub-one") and pg.get_attribute("#navsec-one .nav-tog", "aria-expanded") == "false", "index: a section's cards are folded at first")
+    pg.click("#navsec-one .nav-tog")
+    check(pg.locator("#navsub-one a").all_inner_texts()[0].split() == ["!", "01", "Card", "a", "(Flag:", "flag", "text)"] and pg.locator("#navsub-one a").count() == 3
+          and not pg.is_visible("#navsub-two"), f"index: opened, it lists its cards with their status ({pg.locator('#navsub-one a').all_inner_texts()})")
+    say("a", "ok")
+    check(pg.locator("#navsub-one a .st").first.inner_text() == "✓" and "s-ok" in pg.locator("#navsub-one a .st").first.get_attribute("class"), "index: the status follows the card")
+    pg.reload()
+    check(pg.is_visible("#navsub-one") and not pg.is_visible("#navsub-two"), "index: what was unfolded is remembered")
+    pg.click("#navsec-two .nav-tog")
+    check(pg.locator("#navsub-two a").count() == 3 and pg.locator("#navsub-two a:visible").count() == 2, "index: a card the page hides has no line")
+    pg.focus("#navsec-two .nav-tog"); pg.keyboard.press("Enter")
+    check(not pg.is_visible("#navsub-two"), "index: the button works from the keyboard")
+    pg.keyboard.press("Enter")
+    pg.evaluate("C.z.open()")
+    pg.click('#navsub-two a[href="#t"]')
+    top = lambda: round(pg.evaluate("C.t.getBoundingClientRect().top"))
+    t0 = top()
+    check(isopen("t")[0] is True and 40 < t0 < 80, f"index: a line opens its card and goes to it ({t0})")
+    # the place is held while the page moves, and let go when the user scrolls
+    pg.evaluate("document.documentElement.style.overflowAnchor = 'none'; C.b.open()")
+    pg.wait_for_timeout(120)
+    check(abs(top() - t0) <= 2, f"goTo: a card that opens above does not move the place ({top()})")
+    pg.evaluate("window.scrollTo(0, 0)")
+    pg.wait_for_timeout(120)
+    check(abs(top() - t0) <= 2, f"goTo: a jump of the page is put right ({top()})")
+    pg.mouse.move(700, 400); pg.mouse.wheel(0, -200)
+    pg.wait_for_timeout(400)
+    check(top() > t0 + 100, f"goTo: the user's own scroll is left alone ({top()})")
+    y = pg.evaluate("scrollY")
+    pg.evaluate("C.b.querySelector('.body').firstChild.style.height = '900px'")
+    pg.wait_for_timeout(150)
+    check(pg.evaluate("scrollY") == y, "goTo: and nothing is held after it")
+    check(not errs, f"shell page: no error ({errs[:2]})")
+    pg.close()
+
+
 def make_tool(tmp: Path):
     from openpyxl import Workbook
     from openpyxl.styles import PatternFill
@@ -84,6 +167,7 @@ def make_tool(tmp: Path):
     (ui / "fake").mkdir(parents=True)
     shutil.copytree(ROOT / "kit", ui / "kit", ignore=shutil.ignore_patterns("__pycache__"))
     (ui / "fake" / "index.html").write_text(PAGE, encoding="utf-8")
+    (ui / "fake" / "shell.html").write_text(SHELL, encoding="utf-8")
     m = {"name": "fake", "title": "Fake", "version": "0", "kit": "kit", "allowed_roots": ["02_Inputs"], "state_dir": "ui_state",
          "editable_workbooks": {"book": {"path": "02_Inputs/Book.xlsx", "title": "Book"},
                                 "later": {"path": "02_Inputs/Later.xlsx", "title": "Later"}}, "actions": {}}
@@ -130,6 +214,7 @@ def main():
     try:
         with sync_playwright() as p:
             br = p.chromium.launch(executable_path=chrome, headless=True)
+            shell_checks(br, url)
             # 1.3.5: a run started 75 s ago on the server's clock (local time) has run for 75 s, whatever the time zone
             for tz in ("Asia/Dubai", "America/New_York", "UTC"):
                 cz = br.new_context(timezone_id=tz)

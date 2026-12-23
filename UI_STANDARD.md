@@ -1,4 +1,4 @@
-# GC Tools UI Standard — UI-0.6
+# GC Tools UI Standard — UI-0.7
 
 Status: agreed baseline, 2026-11-08 23:53. UI-0.2 recorded D-UI1 (kit home) and D-UI2 (launchers); UI-0.3 records
 D-UI3 to D-UI6 (dark theme, LenAI folders, Power BI tile, in-page workbook editing) and the §2.4 write rule they need.
@@ -7,6 +7,8 @@ UI-0.5 (2026-12-15, kit 1.3.3, Merit page usability test): a launcher button is 
 prerequisites the page names are met (§ launcher button).
 UI-0.6 (2026-12-22, kit 1.3.5, Merit page interface enhancements): a page may show the headline figures its tool has already
 written (D-UI5 amended by the owner; § Results card).
+UI-0.7 (2026-12-23, kit 1.3.6, Merit page warnings and navigation): a card the user closes stays closed (§4); the index
+unfolds to the cards of a section (§3); a warning is listed where it arose, with what to do (§4).
 First implementation: Merit (ete-dashboard `side_tools/merit/ui`), kit 1.0.0 in `mtamsyed-gc/gc-ui-kit`.
 Applies to: every browser front end of the owner's GC tools — XoL pricing tool (first adopter, kit 0.9.0), Merit
 (next), Treaty Structure Metrics (TSM), pricing / tender workbench.
@@ -114,6 +116,8 @@ Decision taken from XoL 0.8.0+, which works on the GC laptop.
 
 - Every section has a stable anchor (`#stage-03`, `#glossary-burning-cost`) so guides and LenAI prompts can deep-link.
 - Index entries carry the section's status chip (§6), so the index doubles as a progress view (GOV.UK task list).
+- (UI-0.7) Each section of the index unfolds to its cards, each with its status (§6). Folded at first; the page remembers
+  what the user unfolded. A link to a card opens it and holds the place until the user scrolls.
 - Section order = run order = folder prefix order. For Merit: `00_Start_Here` → Overview; `01_Info_Supplied` +
   `02_Inputs` → Inputs; `03_Workflows` 01…05 (incl. 03b) → Stages; `05_Checks` → Checks; `04_Outputs` +
   `06_Deliverables` → Results; `lenai/` and `docs/LENAI_*` → LenAI assists; `Admin_Upload` → Admin.
@@ -133,11 +137,14 @@ Each pipeline step is one card with these parts in this order:
 4. **Needs** — prerequisite stages and input files/workbooks, each with a present / missing / changed marker.
 5. **Actions** — primary button (verb: *Run 03*, *Run 03 to 05*), secondary (*Open log*, *Open output folder*,
    *Copy command*). Long runs show an expected duration ("about 5–8 min on the owner's laptop").
-6. **Checks summary** — counts of STOP / FLAG / INFO, expandable to the rows; STOP rows first.
+6. **Checks summary** — counts of STOP / FLAG / INFO, expandable to the rows; STOP rows first. (UI-0.7) A count is never
+   shown alone: the card lists its warnings in words, each with what to do and the place to do it, and keeps notes that ask
+   for nothing apart from them.
 7. **Outputs** — files written, with Open; key result tables inline (first rows, sortable).
 8. **Next step** — one line pointing to the next card or a decision ("Copy the indicated factors into …").
 
-Cards collapse; a card with STOP or FLAG opens automatically. The overall page shows a single **error summary**
+Cards collapse; a card opens automatically when its status becomes STOP or FLAG. (UI-0.7) A card the user closes stays
+closed until it holds something graver than when it was closed, or a new STOP or FLAG after it had been fine. The overall page shows a single **error summary**
 banner at the top listing every STOP with a link to its card (GOV.UK error summary pattern).
 
 ---
