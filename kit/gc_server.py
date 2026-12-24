@@ -55,7 +55,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
-KIT_VERSION = "1.3.6"
+KIT_VERSION = "1.3.7"
 MAX_ROWS = 500
 LOG_TAIL = 300
 BACKUPS_KEPT = 10
@@ -734,6 +734,24 @@ def _md_section(text: str, heading: str) -> str:
     return "\n".join(out).strip()
 
 
+def cmd_line(cmd: list[str], platform: str = sys.platform):
+    """1.3.7: what Popen is given for a command. A launcher run through cmd /c on Windows gets its command line written
+    here: with more than one quoted part cmd drops the first and the last quote of what follows /c, so a launcher in a
+    folder with a space did not start when a value had a space too; one in a folder with &, or with a bracket and no
+    space, did not start at all. With /s and one more pair of quotes around the whole, cmd drops that pair only. A path,
+    and a value with a character cmd reads as syntax or splits a value at (, ; =), is quoted; any other value is written as
+    before. Every other command stays a list."""
+    if platform != "win32" or len(cmd) < 3 or Path(cmd[0]).name.lower() not in ("cmd", "cmd.exe") or cmd[1].lower() != "/c":
+        return cmd
+
+    def quoted(a):
+        s = subprocess.list2cmdline([a])
+        if s.startswith('"') or not set("&()^@\\,;=") & set(a):
+            return s
+        return '"' + a + "\\" * (len(a) - len(a.rstrip("\\"))) + '"'
+    return f'{subprocess.list2cmdline(cmd[:1])} /s /c "{" ".join(quoted(a) for a in cmd[2:])}"'
+
+
 class Runner:
     """At most one action at a time; the state of the current / last run in <state_dir>/ui_run.json."""
 
@@ -869,14 +887,15 @@ class Runner:
                   "started": now(), "started_ts": time.time(), "finished": None, "rc": None,
                   "log": t.rel(log), "watch": a.get("outputs", []), "backups": backups}
             fh = open(log, "w", encoding="utf-8", errors="replace")
-            fh.write(f"[{st['started']}] {subprocess.list2cmdline(cmd)}\n")
+            line = cmd_line(cmd)
+            fh.write(f"[{st['started']}] {line if isinstance(line, str) else subprocess.list2cmdline(line)}\n")
             fh.flush()
             env = dict(os.environ, GC_UI="1", PYTHONIOENCODING="utf-8")
             subst = {"client": str(t.client), "ui": str(t.ui_dir), "page": str(t.page_dir)}
             for k, v in (a.get("env") or {}).items():            # 1.2.0: per-action environment, {client} etc.
                 env[str(k)] = str(v).format(**subst)
             try:
-                self.proc = subprocess.Popen(cmd, cwd=str(cwd), stdin=subprocess.DEVNULL, stdout=fh,
+                self.proc = subprocess.Popen(line, cwd=str(cwd), stdin=subprocess.DEVNULL, stdout=fh,
                                              stderr=subprocess.STDOUT, env=env)
             except OSError as e:
                 fh.write(f"could not start: {e}\n")

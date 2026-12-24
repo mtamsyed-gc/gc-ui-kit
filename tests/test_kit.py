@@ -438,6 +438,36 @@ def test_guards():
         check(refused({"pick": "c"}), "choices still checked")
         cmd = r.command(a, {"sel": "1,2", "n": "ab", "free": "x y", "pick": "a"})
         check(cmd[-6:] == ["select", "1,2", "ab", "--free", "x y", "a"], f"good values pass as before ({cmd[-6:]})")
+        # 1.3.7: the line a launcher is started with; cmd reads it with only the outer quotes dropped
+        L = GS.cmd_line
+        run = "C:\\Client (2) & Co\\run.cmd"
+        check(L(["cmd", "/c", run, "nopause", "D:\\Old folder\\One"], "win32") == f'cmd /s /c ""{run}" nopause "D:\\Old folder\\One""',
+              "a launcher and a value that both hold a space: one outer pair of quotes, each path in its own")
+        check(L(["cmd", "/c", "C:\\A&B(2)\\run.cmd"], "win32") == 'cmd /s /c ""C:\\A&B(2)\\run.cmd""',
+              "a folder with & or a bracket and no space is quoted")
+        check(L(["cmd.exe", "/C", "C:\\c\\run.cmd", "-", "2,3", "Final", "x(1)"], "win32") == 'cmd.exe /s /c ""C:\\c\\run.cmd" - "2,3" Final "x(1)""',
+              "a plain value is passed as it was; one with a bracket, or that cmd would split at a comma, is quoted")
+        check(L(["cmd", "/c", "C:\\c\\run.cmd", "D:\\Old folder\\"], "win32").endswith('"D:\\Old folder\\\\""'),
+              "a backslash at the end of a value does not swallow its quote")
+        # what the runner hands to Windows is that line, not the list
+        seen, real, tool = [], (GS.subprocess.Popen, GS.cmd_line), GS.Tool(manifest, client)
+        tool.m["actions"]["launch"] = {"title": "Launch", "command": ["cmd", "/c", "{client}\\run it.cmd", "nopause"], "args": {"v": {"positional": True}}}
+
+        def popen(line, **kw):
+            seen.append(line)
+            raise OSError("not started: a test")
+        try:
+            GS.subprocess.Popen, GS.cmd_line = popen, lambda c: L(c, "win32")
+            GS.Runner(tool).start("launch", {"v": "a b"})
+        except RuntimeError:
+            pass
+        finally:
+            GS.subprocess.Popen, GS.cmd_line = real
+        want = f'cmd /s /c ""{client}\\run it.cmd" nopause "a b""'
+        check(seen == [want] and any(want in p.read_text(encoding="utf-8") for p in (tool.state_dir / "logs").glob("*_launch.log")),
+              f"the runner starts a launcher with that line, and its log shows it ({seen})")
+        plain = ["py", "x.py", "a b"]
+        check(L(plain, "win32") is plain and L(cmd, "linux") is cmd, "a command that is not a Windows launcher stays a list")
         b2 = {"command": ["{py}", "x.py"], "args": {"free": "--free"}}
         check(r.command(a, {"free": "C:\\Users\\x\\XoL_Control (1).xlsx"})[-1].endswith("(1).xlsx"),
               "a value with ( ) passes a cmd launcher (a browser's second download, Program Files (x86))")
