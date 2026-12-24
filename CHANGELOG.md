@@ -3,6 +3,20 @@
 Older entries (1.0.x - 1.2.2) are the "Manifest schema notes" in README.md. Each tool re-vendors on its own release
 cycle (`py tools/vendor.py <tool>/ui/kit`, then set the manifest's `kit_build` to the new number).
 
+## 1.3.7 (2026-12-24, launchers in folders with a space, a bracket or &)
+
+Patch: no manifest key and no route change. A tool gains it at its next re-vendor.
+
+- **A launcher starts whatever its folder is called.** An action whose command is `cmd /c <launcher> ...` failed with "is
+  not recognized as an internal or external command" when the tool's folder had a space and a value passed to the
+  launcher (a folder, a label, a report name) had one too, and with any value or none when the folder's name had a bracket
+  and no space, or `&`. `cmd /c` drops the first and the last quote of its command line in those cases. The server now
+  writes the line itself (`cmd_line`): `cmd /s /c "..."`, where only the outer pair is dropped. The run's log shows
+  the line as it was started.
+- **A value with a comma, `;` or `=` reaches the launcher whole.** Without quotes cmd splits it: a label `a,YES` arrived as
+  the label `a` and the answer `YES`. A launcher that reads its line with `%*` now sees such a value in quotes
+  (`select "2,3"`).
+
 ## 1.3.6 (2026-12-23, Merit page warnings and navigation; UI_STANDARD UI-0.7)
 
 Patch: no manifest key and no route change. A tool gains the first three at its next re-vendor; the index lines need one
