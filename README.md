@@ -1,6 +1,6 @@
 # gc-ui-kit — the shared UI kit for GC tool front ends
 
-Kit 1.3.7 implements the **GC Tools UI Standard** (`UI_STANDARD.md`, UI-0.7) for every browser page of the owner's GC
+Kit 1.3.8 implements the **GC Tools UI Standard** (`UI_STANDARD.md`, UI-0.7) for every browser page of the owner's GC
 tools: Merit (first adopter of this kit), the XoL pricing tool (0.9.1, kit 1.1.1), TSM (TW-1.2, kit 1.2.0), the
 pricing workbench. Private repository; the kit ships inside each tool's release pack.
 
@@ -30,6 +30,7 @@ Ports: XoL 8765, Merit 8766, TSM 8767, workbench 8768.
 
 ## Manifest schema notes
 
+- 1.3.8 (CHANGELOG.md): no schema change; PowerPoint files open from the page, and the Workbook view says how many filled rows are below the last one it reads (`max_rows`).
 - 1.3.7 (CHANGELOG.md): no schema change; a launcher starts whatever the tool's folder is called (spaces, brackets, &), and a value with a comma, `;` or `=` reaches it whole.
 - 1.3.6 (CHANGELOG.md): no schema change; a closed card stays closed, `GC.goTo`, the cards of a section in the index (`sh.navCards`).
 - 1.3.5 (CHANGELOG.md): no schema change; the running time of a run is counted in local time.

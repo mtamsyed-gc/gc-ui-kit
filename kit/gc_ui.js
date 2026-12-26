@@ -5,7 +5,7 @@
    glossary and A–Z index, the theme toggle (D-UI3) and the offline fallback. */
 window.GC = (function () {
   "use strict";
-  const KIT = "1.3.7";
+  const KIT = "1.3.8";
   const $ = (sel, root) => (root || document).querySelector(sel);
   const $$ = (sel, root) => Array.from((root || document).querySelectorAll(sel));
   const el = (tag, attrs, ...children) => {
@@ -429,18 +429,18 @@ window.GC = (function () {
     const reloadNow = () => el("button", { class: "btn sm", type: "button", onclick: () => { edits.clear(); appends = []; load(); } }, "Reload");
     const lockBanner = el("div", {});
     const legend = el("div", { class: "legend" }, el("span", {}, el("span", { class: "sw input" }), "required input"), el("span", {}, el("span", { class: "sw optional" }), "optional input"), el("span", {}, el("span", { class: "sw check" }), "check / computed (read-only)"), el("span", {}, el("span", { class: "sw changed" }), "changed, not saved"));
-    const pager = el("div", { class: "gc-row small muted" });
+    const pager = el("div", { class: "gc-row small muted" }), beyondBox = el("div", { role: "status" });
     bar.append(q, saveBtn, discardBtn, addBtn, excelBtn, reloadBtn, dirtyLbl);
-    box.append(colStyle, lockBanner, tabs, bar, msg, grid, pager, legend, lists);
+    box.append(colStyle, lockBanner, tabs, bar, msg, grid, beyondBox, pager, legend, lists);
     const dirty = () => edits.size + appends.length;
     const refreshDirty = () => { dirtyLbl.textContent = dirty() ? dirty() + " unsaved change" + (dirty() > 1 ? "s" : "") : ""; saveBtn.disabled = !dirty() || !sheetData || sheetData.readonly; addBtn.disabled = !sheetData || sheetData.readonly; discardBtn.disabled = !dirty(); };
     async function load() {
       // 1.3.0 (0BO 1): a missing file or a read error keeps the toolbar (Reload) and says so in the message area; the
       // page's poller calls box.watch() and the body reloads by itself once the file is written
       try { info = await api("/api/workbook?id=" + encodeURIComponent(wid)); }
-      catch (e) { seen = { exists: null, mtime: null }; tabs.replaceChildren(); grid.replaceChildren(); pager.replaceChildren(); msg.replaceChildren(banner("stop", e.message, el("div", { class: "gc-row" }, reloadNow()))); return; }
+      catch (e) { seen = { exists: null, mtime: null }; tabs.replaceChildren(); grid.replaceChildren(); beyondBox.replaceChildren(); pager.replaceChildren(); msg.replaceChildren(banner("stop", e.message, el("div", { class: "gc-row" }, reloadNow()))); return; }
       seen = { exists: !!info.exists, mtime: info.mtime || null };
-      if (!info.exists) { sheetData = null; edits.clear(); appends = []; tabs.replaceChildren(); grid.replaceChildren(); pager.replaceChildren(); lockBanner.replaceChildren(el("span")); msg.replaceChildren(banner("flag", info.path + " does not exist yet. It appears here once the step that writes it has run (or press Reload).", el("div", { class: "gc-row", style: "margin-top:6px" }, reloadNow()))); saveBtn.disabled = true; addBtn.disabled = true; discardBtn.disabled = true; return; }
+      if (!info.exists) { sheetData = null; edits.clear(); appends = []; tabs.replaceChildren(); grid.replaceChildren(); beyondBox.replaceChildren(); pager.replaceChildren(); lockBanner.replaceChildren(el("span")); msg.replaceChildren(banner("flag", info.path + " does not exist yet. It appears here once the step that writes it has run (or press Reload).", el("div", { class: "gc-row", style: "margin-top:6px" }, reloadNow()))); saveBtn.disabled = true; addBtn.disabled = true; discardBtn.disabled = true; return; }
       if (cur && !info.sheets.some((s) => s.name === cur)) cur = null;
       msg.replaceChildren();
       tabs.replaceChildren(...info.sheets.map((s) => el("button", { type: "button", role: "tab", class: (s.name === cur ? "on " : "") + (s.readonly ? "ro" : ""), "aria-selected": String(s.name === cur), onclick: () => { if (dirty() && s.name !== cur) { confirm({ title: "Unsaved changes", body: "Switching sheets discards " + dirty() + " unsaved change(s). Save first?", ok: "Discard and switch" }).then((ok) => { if (ok) { edits.clear(); appends = []; loadSheet(s.name, 0); } }); } else loadSheet(s.name, 0); }, title: s.note || "" }, s.name, el("span", { class: "n" }, s.rows))));
@@ -500,6 +500,8 @@ window.GC = (function () {
       applyWidths();
       const from = d.offset + 1, to = d.offset + d.rows.length;
       pager.replaceChildren(...[el("span", {}, d.n_rows ? "rows " + from + "–" + to + " of " + d.n_rows : "no rows"), d.offset > 0 ? el("button", { class: "btn sm", type: "button", onclick: () => loadSheet(cur, Math.max(0, d.offset - (opts.limit || 200))) }, "← Previous") : null, d.truncated ? el("button", { class: "btn sm", type: "button", onclick: () => loadSheet(cur, d.offset + d.rows.length) }, "Next →") : null, el("span", { class: "spacer" }), el("span", {}, "saved " + fmtWhen(d.mtime))].filter(Boolean));      // 1.3.6: a button not needed printed "null"
+      // 1.3.8: rows below the last one the page reads are said, not left out in silence
+      beyondBox.replaceChildren(...(d.beyond ? [banner("flag", fmtNum(d.beyond) + " more filled row(s) of this sheet are below row " + fmtNum(d.last_read) + ", the last one shown here. Search does not find them. Open the workbook in Excel to see or change them.")] : []));
       refreshDirty();
     }
     // 1.3.1: a save that stands but lost something says so. `notes` in the save reply (a list of sentences a tool's save
