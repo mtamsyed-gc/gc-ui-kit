@@ -3,6 +3,18 @@
 Older entries (1.0.x - 1.2.2) are the "Manifest schema notes" in README.md. Each tool re-vendors on its own release
 cycle (`py tools/vendor.py <tool>/ui/kit`, then set the manifest's `kit_build` to the new number).
 
+## 1.3.9 (2026-12-26, the own-page guard in one place)
+
+Patch: no manifest key and no route change. A tool gains it at its next re-vendor.
+
+- **The own-page guard is asked once, for every request.** `Handler.foreign()` (UI_STANDARD server rules, "Own page
+  only") was called at the top of `do_GET` and `do_POST`, and again by each route a tool's plug-in puts around them: a
+  route added without the call would have answered another site. It is now asked in `Handler.parse_request`, before
+  the method of the request is looked up: every method and every path, a plug-in's routes too. A refused request is
+  answered 403 and its connection is closed. Nothing that was answered before is refused now; a method the server does
+  not have (PUT, DELETE, HEAD) from another site gets 403 where it got 501.
+- A plug-in that still calls `self.foreign()` in its own routes keeps working; the call can go.
+
 ## 1.3.8 (2026-12-26, Merit page gaps)
 
 Patch: no manifest key and no route change. A tool gains it at its next re-vendor.

@@ -425,6 +425,19 @@ def test_guards():
         check(st == 200, f"the page's own POST (same origin, JSON) still works ({st})")
         st, h, b = raw(s.url, "/api/run", "OPTIONS", None, {"Origin": "https://evil.example", "Access-Control-Request-Method": "POST"})
         check(st == 403 and not any(k.lower().startswith("access-control") for k in h), "a preflight gets no CORS permission")
+        # 1.3.9: the guard is asked once, before any route is looked up: every method, every path, a tool's own routes too
+        got = {(m, path): raw(s.url, path, m, js if m in ("POST", "PUT") else None, {"Content-Type": "application/json", **hd})[0]
+               for m in ("GET", "POST", "PUT", "DELETE", "HEAD", "OPTIONS")
+               for path in ("/", "/api/state", "/api/plugin/notes", "/api/no/such/route", "/kit/gc_ui.js")
+               for hd in ({"Origin": "https://evil.example"}, {"Host": f"rebind.evil.example:{port}"})}
+        check(set(got.values()) == {403}, "another site or another host name is refused whatever the method and the path "
+              f"(also a route nobody wrote yet) {sorted(k for k, v in got.items() if v != 403)}")
+        text = (ROOT / "kit" / "gc_server.py").read_text(encoding="utf-8")
+        check(text.count("self.foreign()") == 1 and "def parse_request(self):" in text and
+              text.index("def parse_request(self):") < text.index("self.foreign()") < text.index("def do_GET(self):"),
+              "the guard is asked in one place only: parse_request, ahead of every method")
+        st, h, b = raw(s.url, "/api/state")
+        check(st == 200, f"the page's own request after refused ones still works ({st})")
         st, h, b = raw(s.url, "/page/C:/Windows/win.ini")
         check(st == 400, f"/page/ with a drive letter is refused ({st})")
         st, h, b = raw(s.url, "/kit/C:x")

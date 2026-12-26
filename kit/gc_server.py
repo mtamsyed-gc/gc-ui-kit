@@ -55,7 +55,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
-KIT_VERSION = "1.3.8"
+KIT_VERSION = "1.3.9"
 MAX_ROWS = 500
 BEYOND_ROWS = 200000       # 1.3.8: how far past a workbook's max_rows the filled rows are counted, for the notice
 LOG_TAIL = 300
@@ -994,7 +994,8 @@ class Handler(BaseHTTPRequestHandler):
         """1.3.2 (UI_STANDARD 2.4a): the request must name this computer (Host: 127.0.0.1 / localhost, so a site that
         re-points its own name at 127.0.0.1 - DNS rebinding - is refused) and, when the browser says where it comes from
         (Origin), come from this page itself. Another site open in the same browser, a sandboxed frame or a page opened
-        from disk (Origin null) cannot read or change anything. None = the request is the page's own."""
+        from disk (Origin null) cannot read or change anything. None = the request is the page's own. Asked once for
+        every request, in parse_request (1.3.9)."""
         def local(netloc):
             try:
                 h = urlparse("//" + netloc).hostname
@@ -1020,14 +1021,26 @@ class Handler(BaseHTTPRequestHandler):
         self.audit(f"refused {self.command} {urlparse(self.path).path}: {why}")
         return self.send_json({"error": f"refused: {why}"}, code)
 
+    def parse_request(self):
+        """1.3.9: the one place where foreign() is asked. Every request passes here before its method (do_GET, do_POST
+        or one a tool's plug-in put around them) is looked up, so a route added later cannot leave the guard out, and
+        no route asks it for itself. A refused request is answered 403 and its connection closed (its body is not
+        read)."""
+        if not super().parse_request():
+            return False
+        bad = self.foreign()
+        if bad:
+            self.close_connection = True
+            self.refuse(bad)
+            self.wfile.flush()
+            return False
+        return True
+
     # ---- GET
     def do_GET(self):
         u = urlparse(self.path)
         q = {k: v[0] for k, v in parse_qs(u.query).items()}
         t = self.tool
-        bad = self.foreign()
-        if bad:
-            return self.refuse(bad)
         try:
             if u.path == "/favicon.ico":
                 self.send_response(204); self.end_headers(); return
@@ -1168,9 +1181,6 @@ class Handler(BaseHTTPRequestHandler):
     def do_POST(self):
         u = urlparse(self.path)
         t = self.tool
-        bad = self.foreign()
-        if bad:
-            return self.refuse(bad)
         if (self.headers.get("Content-Type") or "").split(";")[0].strip().lower() != "application/json":
             # 1.3.2: a form or text/plain POST is what another site can send without asking; the page always sends JSON
             return self.refuse("a POST must be application/json", 415)
