@@ -144,7 +144,8 @@ def make_fake(tmp: Path):
     manifest = {"name": "fake", "title": "Fake tool", "version": "0.1", "kit": "kit", "plugin": "plugin.py",
                 "allowed_roots": ["02_Inputs", "01_Info", "out", "docs"], "state_dir": "ui_state", "lenai_dir": "07_LenAI",
                 "watch_files": {"t": "out/csv/t.csv", "missing": "out/none.csv"},
-                "editable_workbooks": {"book": {"path": "02_Inputs/Book.xlsx", "title": "Book", "readonly_sheets": ["Ref"]}},
+                "editable_workbooks": {"book": {"path": "02_Inputs/Book.xlsx", "title": "Book", "readonly_sheets": ["Ref"]},
+                                       "part": {"path": "02_Inputs/Book.xlsx", "title": "Book, first rows", "max_rows": 2}},
                 "actions": {"step": {"title": "Step", "command": ["{py}", str(script), "0.05"], "args": {"rc": {"choices": ["0", "1", "2"]}},
                                      "backup_before": ["02_Inputs/Book.xlsx"]},
                             "pos": {"title": "Pos", "command": ["{py}", str(script), "0"], "args": {"a": {"positional": True, "default": "-"}, "b": {"positional": True, "pattern": "[0-9]+"}}},
@@ -231,6 +232,11 @@ def test_server():
         check([x["name"] for x in j["sheets"]] == ["Settings", "Ref"] and j["sheets"][1]["readonly"], "workbook info with read-only sheet")
         st, j = s.get("/api/sheet?id=book&sheet=Settings")
         cols = j["columns"]
+        n_all = j["n_rows"]
+        check(j["beyond"] == 0, "1.3.8: a sheet read to its end has nothing beyond")
+        st, part = s.get("/api/sheet?id=part&sheet=Settings")
+        check(part["n_rows"] == 2 and part["beyond"] == n_all - 2 and part["last_read"] == 3,
+              f"1.3.8: the filled rows below the last one read are counted ({part['n_rows']}, {part['beyond']} of {n_all})")
         check([c["kind"] for c in cols] == ["text", "input", "optional", "check"], f"column kinds from fills ({[c['kind'] for c in cols]})")
         check(cols[1].get("description") == "the value" and j.get("rows_help", {}).get("payer", {}).get("options") == ["ABC", "XYZ"] and j.get("note") == "help note", "plugin sheet_help merged (columns, rows_help, note)")
         st, e = s.get("/api/plugin/echo?x=7")
@@ -291,6 +297,9 @@ def test_server():
         check(st == 200 and j["ok"], "open an allowed workbook")
         st, j = s.post("/api/open", {"path": "secret/x.csv"})
         check(st == 404, "open outside roots refused")
+        (client / "out" / "deck.pptx").write_text("x")
+        st, j = s.post("/api/open", {"path": "out/deck.pptx"})
+        check(st == 200 and j["ok"], "1.3.8: a PowerPoint file opens from the page")
         (client / "out" / "run.cmd").write_text("x")
         st, j = s.post("/api/open", {"path": "out/run.cmd"})
         check(st == 403, "open a script refused")

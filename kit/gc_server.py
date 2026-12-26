@@ -55,8 +55,9 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
-KIT_VERSION = "1.3.7"
+KIT_VERSION = "1.3.8"
 MAX_ROWS = 500
+BEYOND_ROWS = 200000       # 1.3.8: how far past a workbook's max_rows the filled rows are counted, for the notice
 LOG_TAIL = 300
 BACKUPS_KEPT = 10
 LOCAL_HOSTS = ("127.0.0.1", "localhost", "::1")
@@ -65,7 +66,7 @@ LOCAL_HOSTS = ("127.0.0.1", "localhost", "::1")
 CMD_META = set('&|<>^%"')   # cmd.exe syntax outside quotes; ( ) and ! are ordinary in a quoted set "X=%~1" and
 #                              there is no delayed expansion in the launchers (a file named 'Control (1).xlsx' is fine)
 OPENABLE = {".xlsx", ".xlsm", ".csv", ".txt", ".log", ".json", ".md", ".html", ".htm", ".pdf", ".pbip", ".pbix",
-            ".parquet", ".docx"}       # never a script or an executable
+            ".parquet", ".docx", ".pptx"}       # never a script or an executable
 DOC_TYPES = {".md", ".html", ".htm", ".txt", ".csv", ".json", ".png", ".jpg", ".jpeg", ".svg", ".gif", ".css"}
 INPUT_FILLS = {"FFFFF2CC", "00FFF2CC", "FFF2CC"}          # yellow = an input cell (GC workbook convention)
 CHECK_FILLS = {"FFC00000", "00C00000", "C00000"}          # red = a check / computed cell
@@ -487,9 +488,12 @@ class Tool:
         ws = wb[sheet]
         rows, n, ql = [], 0, q.lower()
         max_scan = hr + int(w.get("max_rows", 20000))
-        r = hr
-        for row in ws.iter_rows(min_row=hr + 1, max_row=max_scan, max_col=ncol, values_only=True):
+        r, beyond = hr, 0                                    # 1.3.8: filled rows below the last one the page reads
+        for row in ws.iter_rows(min_row=hr + 1, max_row=max_scan + BEYOND_ROWS, max_col=ncol, values_only=True):
             r += 1
+            if r > max_scan:
+                beyond += any(v not in (None, "") for v in row)
+                continue
             vals = [cell_value(v) for v in row] + [None] * (ncol - len(row))
             if all(v is None or v == "" for v in vals):
                 continue
@@ -503,7 +507,8 @@ class Tool:
         out = {"id": wid, "sheet": sheet, "path": self.rel(p), "mtime": fmt_t(mtime(p)), "mtime_ts": mtime(p),
                "in_use": file_in_use(p), "readonly": sheet in set(w.get("readonly_sheets", [])),
                "columns": [dict(c) for c in meta["columns"]], "option_sets": meta.get("option_sets", []), "header_row": hr, "rows": rows, "n_rows": n, "offset": offset,
-               "truncated": n > offset + len(rows), "max_row": last}
+               "truncated": n > offset + len(rows), "max_row": last,
+               "beyond": beyond, "last_read": max_scan}
         pl = self.plugin()
         if pl is not None and hasattr(pl, "sheet_help"):
             try:

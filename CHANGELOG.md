@@ -3,6 +3,15 @@
 Older entries (1.0.x - 1.2.2) are the "Manifest schema notes" in README.md. Each tool re-vendors on its own release
 cycle (`py tools/vendor.py <tool>/ui/kit`, then set the manifest's `kit_build` to the new number).
 
+## 1.3.8 (2026-12-26, Merit page gaps)
+
+Patch: no manifest key and no route change. A tool gains it at its next re-vendor.
+
+- **PowerPoint files open from the page.** `POST /api/open` refused `.pptx`.
+- **The Workbook view says when a sheet goes on.** It reads the first `max_rows` rows of a sheet; the filled rows below
+  them were left out without a word. The sheet's answer now carries `beyond` (how many) and `last_read` (the row), and the
+  view shows a notice above the page buttons.
+
 ## 1.3.7 (2026-12-24, launchers in folders with a space, a bracket or &)
 
 Patch: no manifest key and no route change. A tool gains it at its next re-vendor.
